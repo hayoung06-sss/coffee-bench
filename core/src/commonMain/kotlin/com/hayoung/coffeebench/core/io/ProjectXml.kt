@@ -1,6 +1,18 @@
 package com.hayoung.coffeebench.core.io
 
 import com.hayoung.coffeebench.core.Angle
+import com.hayoung.coffeebench.core.Bridge
+import com.hayoung.coffeebench.core.ConnId
+import com.hayoung.coffeebench.core.Connection
+import com.hayoung.coffeebench.core.Electrical
+import com.hayoung.coffeebench.core.Joint
+import com.hayoung.coffeebench.core.Medium
+import com.hayoung.coffeebench.core.ParamDef
+import com.hayoung.coffeebench.core.PartStates
+import com.hayoung.coffeebench.core.PinDef
+import com.hayoung.coffeebench.core.PinRef
+import com.hayoung.coffeebench.core.PinRole
+import com.hayoung.coffeebench.core.fmtNumber
 import com.hayoung.coffeebench.core.Group
 import com.hayoung.coffeebench.core.GroupId
 import com.hayoung.coffeebench.core.Layout
@@ -98,6 +110,8 @@ private data class ProjectDto(
     val sets: List<SetDto> = emptyList(),
     val groups: List<GroupDto> = emptyList(),
     val parts: List<PartDto> = emptyList(),
+    val connections: List<ConnDto> = emptyList(),
+    val netNames: List<NetNameDto> = emptyList(),
 )
 
 @Serializable
@@ -141,7 +155,76 @@ private data class SpecDto(
     @XmlElement(true) @XmlSerialName("tag") val tags: List<String> = emptyList(),
     @XmlElement(true) @XmlSerialName("notes") val notes: String = "",
     val props: List<PropDto> = emptyList(),
+    val electrical: ElectricalDto? = null,
 )
+
+@Serializable
+@XmlSerialName("electrical")
+private data class ElectricalDto(
+    val acceptsInserts: Boolean = false,
+    val pins: List<PinDto> = emptyList(),
+    val bridges: List<BridgeDto> = emptyList(),
+    val states: StatesDto? = null,
+)
+
+/**
+ * 핀. x·y는 부품 왼쪽 위(회전 전) 기준 mm. role: power-out(v) / power-in(min,max) / ground /
+ * gpio(max,high) / signal-in(max,frac) / passive / led-anode / led-cathode.
+ */
+@Serializable
+@XmlSerialName("pin")
+private data class PinDto(
+    val id: String,
+    val name: String,
+    val x: String,
+    val y: String,
+    val role: String,
+    val v: String? = null,
+    val min: String? = null,
+    val max: String? = null,
+    val high: String? = null,
+    val frac: String? = null,
+)
+
+/** 내부 연결. pins는 공백 구분 핀 id. */
+@Serializable
+@XmlSerialName("bridge")
+private data class BridgeDto(val pins: String, val whenState: String? = null)
+
+@Serializable
+@XmlSerialName("states")
+private data class StatesDto(val label: String, val options: List<OptionDto> = emptyList())
+
+@Serializable
+@XmlSerialName("option")
+private data class OptionDto(val id: String, val label: String)
+
+/**
+ * 연결. medium: dupont(length,ends) / solid / wire(awg) / direct. joint: plug / solder / solder-shrink(tubeDia,tubeLen).
+ * waypoints: "x,y x,y …"(mm).
+ */
+@Serializable
+@XmlSerialName("connection")
+private data class ConnDto(
+    val id: Long,
+    val fromPart: Long,
+    val fromPin: String,
+    val toPart: Long,
+    val toPin: String,
+    val medium: String,
+    val length: Int? = null,
+    val ends: String? = null,
+    val awg: Int? = null,
+    val joint: String = "plug",
+    val tubeDia: String? = null,
+    val tubeLen: String? = null,
+    val waypoints: String = "",
+    val color: String = "#D32F2F",
+)
+
+@Serializable
+@XmlSerialName("net")
+private data class NetNameDto(val part: Long, val pin: String, val name: String)
 
 /** 검사용 속성 하나(재질, LED 순방향 전압 등). */
 @Serializable
@@ -174,6 +257,7 @@ private fun PartSpec.toDto() = SpecDto(
     weight = weight?.let { fmt2(it.centiGram) },
     manufacturer = manufacturer, url = url, tags = tags, notes = notes,
     props = props.entries.sortedBy { it.key }.map { PropDto(it.key, it.value) },
+    electrical = electrical.takeIf { it != Electrical.NONE }?.toDto(),
 )
 
 private fun SpecDto.toModel() = PartSpec(
@@ -184,6 +268,7 @@ private fun SpecDto.toModel() = PartSpec(
     weight = weight?.let { Weight(parseCenti(it, "무게")) },
     manufacturer = manufacturer, url = url, notes = notes,
     props = props.associate { it.key to it.value },
+    electrical = electrical?.toModel() ?: Electrical.NONE,
 )
 
 private fun Layout.toDto() = ProjectDto(
@@ -201,6 +286,8 @@ private fun Layout.toDto() = ProjectDto(
             spec = p.spec.toDto(),
         )
     },
+    connections = connections.map { it.toDto() },
+    netNames = netNames.entries.sortedWith(compareBy({ it.key.part.value }, { it.key.pin })).map { NetNameDto(it.key.part.value, it.key.pin, it.value) },
 )
 
 private fun ProjectDto.toModel(): Layout {
@@ -224,8 +311,14 @@ private fun ProjectDto.toModel(): Layout {
             )
         },
     )
-    val maxId = (parts.map { it.id } + groups.map { it.id } + sets.map { it.id }).maxOrNull() ?: 0
-    return layout.copy(nextId = maxOf(nextId, maxId + 1))
+    val partIds = parts.map { it.id }.toSet()
+    val maxId = (parts.map { it.id } + groups.map { it.id } + sets.map { it.id } + connections.map { it.id }).maxOrNull() ?: 0
+    return layout.copy(
+        nextId = maxOf(nextId, maxId + 1),
+        // 없는 부품을 가리키는 연결·넷 이름은 버린다.
+        connections = connections.filter { it.fromPart in partIds && it.toPart in partIds }.map { it.toModel() },
+        netNames = netNames.filter { it.part in partIds }.associate { PinRef(PartId(it.part), it.pin) to it.name },
+    )
 }
 
 private fun Library.toDto() = LibraryDto(
@@ -237,3 +330,89 @@ private fun LibraryDto.toModel() = UserLibrary(
     items = items.map { LibraryItem(it.id, it.spec.toModel(), builtIn = false, lastUsed = it.lastUsed) },
     builtInLastUsed = used.associate { it.id to it.at },
 )
+
+// ---------- 전기 ----------
+
+private fun d(text: String?, what: String): Double =
+    text?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: throw ProjectFormatException("$what 값이 올바르지 않습니다: '$text'")
+
+private fun fmtD(v: Double) = fmtNumber(v)
+
+private fun Electrical.toDto() = ElectricalDto(
+    acceptsInserts = acceptsInserts,
+    pins = pins.map { p ->
+        val base = PinDto(p.id, p.name, fmt2(p.x.centiMm), fmt2(p.y.centiMm), "passive")
+        when (val r = p.role) {
+            is PinRole.PowerOut -> base.copy(role = "power-out", v = fmtD(r.volts))
+            is PinRole.PowerIn -> base.copy(role = "power-in", min = fmtD(r.minV), max = fmtD(r.maxV))
+            PinRole.Ground -> base.copy(role = "ground")
+            is PinRole.Gpio -> base.copy(role = "gpio", max = fmtD(r.maxV), high = fmtD(r.highV))
+            is PinRole.SignalIn -> base.copy(role = "signal-in", max = fmtD(r.maxV), frac = fmtD(r.minHighFraction))
+            PinRole.Passive -> base
+            PinRole.LedAnode -> base.copy(role = "led-anode")
+            PinRole.LedCathode -> base.copy(role = "led-cathode")
+        }
+    },
+    bridges = bridges.map { BridgeDto(it.pins.joinToString(" "), it.whenState) },
+    states = states?.let { st -> StatesDto(st.label, st.options.map { OptionDto(it.id, it.label) }) },
+)
+
+private fun ElectricalDto.toModel() = Electrical(
+    acceptsInserts = acceptsInserts,
+    pins = pins.map { p ->
+        val role = when (p.role) {
+            "power-out" -> PinRole.PowerOut(d(p.v, "전원 전압"))
+            "power-in" -> PinRole.PowerIn(d(p.min, "최소 전압"), d(p.max, "최대 전압"))
+            "ground" -> PinRole.Ground
+            "gpio" -> PinRole.Gpio(d(p.max, "최대 전압"), d(p.high, "출력 전압"))
+            "signal-in" -> PinRole.SignalIn(d(p.max, "최대 전압"), p.frac?.let { d(it, "비율") } ?: 0.7)
+            "led-anode" -> PinRole.LedAnode
+            "led-cathode" -> PinRole.LedCathode
+            else -> PinRole.Passive
+        }
+        PinDef(p.id, p.name, len(p.x, "핀 x"), len(p.y, "핀 y"), role)
+    },
+    bridges = bridges.map { b -> Bridge(b.pins.split(' ').filter { it.isNotBlank() }, b.whenState) },
+    states = states?.let { st -> PartStates(st.label, st.options.map { ParamDef.Choice(it.id, it.label) }) },
+)
+
+private fun Connection.toDto(): ConnDto {
+    val base = ConnDto(
+        id = id.value, fromPart = from.part.value, fromPin = from.pin, toPart = to.part.value, toPin = to.pin,
+        medium = "direct", color = color.hex,
+        waypoints = waypoints.joinToString(" ") { "${fmt2(it.x.centiMm)},${fmt2(it.y.centiMm)}" },
+    )
+    val withMedium = when (val m = medium) {
+        is Medium.Dupont -> base.copy(medium = "dupont", length = m.lengthMm, ends = m.ends)
+        Medium.SolidJumper -> base.copy(medium = "solid")
+        is Medium.Wire -> base.copy(medium = "wire", awg = m.awg)
+        Medium.Direct -> base
+    }
+    return when (val j = joint) {
+        Joint.Plug -> withMedium.copy(joint = "plug")
+        Joint.Solder -> withMedium.copy(joint = "solder")
+        is Joint.SolderHeatShrink -> withMedium.copy(joint = "solder-shrink", tubeDia = fmtD(j.tubeDiaMm), tubeLen = fmtD(j.tubeLenMm))
+    }
+}
+
+private fun ConnDto.toModel(): Connection {
+    val medium = when (medium) {
+        "dupont" -> Medium.Dupont(length ?: 200, ends ?: "mm")
+        "solid" -> Medium.SolidJumper
+        "wire" -> Medium.Wire(awg ?: 24)
+        else -> Medium.Direct
+    }
+    val joint = when (joint) {
+        "solder" -> Joint.Solder
+        "solder-shrink" -> Joint.SolderHeatShrink(d(tubeDia, "튜브 지름"), d(tubeLen, "튜브 길이"))
+        else -> Joint.Plug
+    }
+    val wps = waypoints.split(' ').filter { it.isNotBlank() }.map { pair ->
+        val (x, y) = pair.split(',').also { if (it.size != 2) throw ProjectFormatException("꺾임점 값이 올바르지 않습니다: '$pair'") }
+        Point(len(x, "꺾임점 x"), len(y, "꺾임점 y"))
+    }
+    return Connection(
+        ConnId(id), PinRef(PartId(fromPart), fromPin), PinRef(PartId(toPart), toPin), medium, joint, wps,
+        Rgb.parse(color) ?: throw ProjectFormatException("색 값이 올바르지 않습니다: '$color'"),
+    )
+}

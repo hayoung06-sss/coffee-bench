@@ -21,6 +21,13 @@ data class Layout(
     val groups: List<Group> = emptyList(),
     val sets: List<PartSet> = emptyList(),
     val nextId: Long = 1,
+    /** 핀끼리의 연결(전선·점퍼·납땜). */
+    val connections: List<Connection> = emptyList(),
+    /**
+     * 사용자가 붙인 넷 이름. 넷을 대표하는 핀(넷 안에서 정렬상 첫 핀)을 키로 쓴다.
+     * 연결이 바뀌어 대표 핀이 달라지면 이름은 자동 이름으로 돌아간다.
+     */
+    val netNames: Map<PinRef, String> = emptyMap(),
 ) {
     fun part(id: PartId): Part? = parts.firstOrNull { it.id == id }
     fun group(id: GroupId): Group? = groups.firstOrNull { it.id == id }
@@ -137,7 +144,12 @@ data class Layout(
         copy(parts = parts.map { if (it.id in ids) transform(it) else it })
 
     /** 부품을 지우고, 비게 된 묶음도 정리한다. */
-    fun remove(ids: Set<PartId>): Layout = copy(parts = parts.filterNot { it.id in ids }).pruneEmptyGroups()
+    /** 부품을 지우고, 그 부품에 닿은 연결과 비게 된 묶음도 정리한다. */
+    fun remove(ids: Set<PartId>): Layout = copy(
+        parts = parts.filterNot { it.id in ids },
+        connections = connections.filterNot { c -> c.from.part in ids || c.to.part in ids },
+        netNames = netNames.filterKeys { it.part !in ids },
+    ).pruneEmptyGroups()
 
     fun remove(id: PartId): Layout = remove(setOf(id))
 
@@ -168,14 +180,27 @@ data class Layout(
             newGroups += Group(id, src.name, parentCopy ?: src.parent)
             return id
         }
+        val idMap = mutableMapOf<PartId, PartId>()
         val copies = parts(ids).map { p ->
             val g = p.group?.let { copyGroup(it) ?: it }
-            p.copy(id = PartId(next++), center = p.center + offset, group = g)
+            val newId = PartId(next++)
+            idMap[p.id] = newId
+            p.copy(id = newId, center = p.center + offset, group = g)
         }
-        return copy(parts = parts + copies, groups = groups + newGroups, nextId = next) to copies.map { it.id }.toSet()
+        // 양 끝이 모두 복제 대상인 연결은 함께 복제한다(꺾임점도 같이 옮김).
+        val connCopies = connections.filter { it.from.part in idMap && it.to.part in idMap }.map { c ->
+            c.copy(
+                id = ConnId(next++),
+                from = c.from.copy(part = idMap.getValue(c.from.part)),
+                to = c.to.copy(part = idMap.getValue(c.to.part)),
+                waypoints = c.waypoints.map { it + offset },
+            )
+        }
+        return copy(parts = parts + copies, groups = groups + newGroups, connections = connections + connCopies, nextId = next) to
+            copies.map { it.id }.toSet()
     }
 
-    fun translate(ids: Set<PartId>, d: Point) = updateParts(ids) { it.translate(d) }
+    fun translate(ids: Set<PartId>, d: Point) = updateParts(ids) { it.translate(d) }.translateConnectionsOf(ids, d)
 
     fun rotate(ids: Set<PartId>, pivot: Vec2, delta: Angle) = updateParts(ids) { it.rotateAround(pivot, delta) }
 
@@ -184,6 +209,41 @@ data class Layout(
 
     fun boundsOf(ids: Set<PartId>): Bounds? =
         parts(ids).map { it.bounds() }.reduceOrNull { a, b -> a.union(b) }
+
+    // --- 연결 ---
+
+    fun connection(id: ConnId): Connection? = connections.firstOrNull { it.id == id }
+
+    /** 두 핀을 잇는다. 같은 핀끼리나 이미 같은 두 핀을 잇는 연결이 있으면 null. */
+    fun connect(
+        from: PinRef,
+        to: PinRef,
+        medium: Medium,
+        joint: Joint = Connection.defaultJoint(medium),
+        waypoints: List<Point> = emptyList(),
+        color: Rgb = Rgb(0xD32F2F),
+    ): Pair<Layout, ConnId>? {
+        if (from == to) return null
+        if (connections.any { (it.from == from && it.to == to) || (it.from == to && it.to == from) }) return null
+        if (pinWorld(from) == null || pinWorld(to) == null) return null
+        val id = ConnId(nextId)
+        return copy(connections = connections + Connection(id, from, to, medium, joint, waypoints, color), nextId = nextId + 1) to id
+    }
+
+    fun updateConnection(id: ConnId, transform: (Connection) -> Connection) =
+        copy(connections = connections.map { if (it.id == id) transform(it) else it })
+
+    fun removeConnections(ids: Set<ConnId>) = copy(connections = connections.filterNot { it.id in ids })
+
+    /** 꺾임점도 함께 옮긴다(양 끝 부품이 모두 옮겨질 때). */
+    fun translateConnectionsOf(partIds: Set<PartId>, d: Point) = copy(
+        connections = connections.map { c ->
+            if (c.from.part in partIds && c.to.part in partIds) c.copy(waypoints = c.waypoints.map { it + d }) else c
+        },
+    )
+
+    fun renameNet(key: PinRef, name: String?) =
+        copy(netNames = if (name.isNullOrBlank()) netNames - key else netNames + (key to name.trim()))
 
     // --- 검사 ---
 

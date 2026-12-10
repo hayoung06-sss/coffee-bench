@@ -18,6 +18,8 @@ object Props {
     const val RESISTANCE = "resistance.ohm"
     /** 전선 굵기(AWG) */
     const val WIRE_AWG = "wire.awg"
+    /** 스위치·버튼 등 상태가 있는 부품의 현재 상태 id */
+    const val STATE = "state"
     /** 듀폰 점퍼 양 끝 형식(수-수 등) */
     const val JUMPER_ENDS = "jumper.ends"
 
@@ -29,6 +31,7 @@ object Props {
         RESISTANCE -> "저항 (Ω)"
         WIRE_AWG -> "굵기 (AWG)"
         JUMPER_ENDS -> "양 끝"
+        STATE -> "상태"
         else -> key
     }
 }

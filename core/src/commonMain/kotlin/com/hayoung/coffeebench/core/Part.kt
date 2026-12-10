@@ -55,6 +55,8 @@ data class PartSpec(
     val notes: String = "",
     /** 검사용 속성(재질, LED 순방향 전압, 저항값 등). 키는 [Props]. */
     val props: Map<String, String> = emptyMap(),
+    /** 핀·내부 연결·상태. 핀이 없으면 연결·검사 대상이 아니다. */
+    val electrical: Electrical = Electrical.NONE,
 )
 
 /**
