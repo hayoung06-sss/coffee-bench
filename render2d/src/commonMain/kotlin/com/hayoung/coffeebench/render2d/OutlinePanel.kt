@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -178,11 +181,13 @@ private fun SmallButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun VisibilityToggle(visible: Boolean, onChange: (Boolean) -> Unit) {
-    TextButton(onClick = { onChange(!visible) }) {
-        Text(
-            if (visible) "보임" else "숨김",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+    // 눈 아이콘: 보이면 강조색 눈, 숨겼으면 흐린 빗금 눈. 툴팁 대신 접근성 설명을 단다.
+    IconButton(onClick = { onChange(!visible) }, modifier = Modifier.size(32.dp)) {
+        Icon(
+            if (visible) BenchIcons.Visible else BenchIcons.Hidden,
+            contentDescription = if (visible) "보임 (눌러서 숨기기)" else "숨김 (눌러서 보이기)",
+            tint = if (visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(18.dp),
         )
     }
     Spacer(Modifier.width(2.dp))

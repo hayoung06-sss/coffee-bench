@@ -105,6 +105,9 @@ class RenderSnapshotTest {
             runOnIdle {
                 state.place(PartSpec("판", Size3.mm(40.0, 25.0, 1.0)), state.viewCenterWorld)
                 state.addSetFromSelection("전원부")
+                // 숨김 아이콘도 보이도록 숨긴 부품 하나를 둔다.
+                state.place(PartSpec("숨긴 판", Size3.mm(20.0, 20.0, 1.0)))
+                state.setHidden(state.selection, true)
                 state.selection = emptySet()
             }
             onNodeWithText("배치 목록").performClick()
