@@ -10,6 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.dp
@@ -27,7 +29,14 @@ import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.beans.PropertyChangeListener
 import java.io.File
+import javax.imageio.ImageIO
 import javax.swing.JOptionPane
+
+/** 창·작업 표시줄 아이콘. tools/icon/apply-icon.ps1이 resources/icon.png를 만든다. */
+private fun loadAppIcon(): BitmapPainter? =
+    Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")
+        ?.use { ImageIO.read(it) }
+        ?.let { BitmapPainter(it.toComposeImageBitmap()) }
 
 /** 자동 백업 간격. */
 private const val BACKUP_INTERVAL_MS = 60_000L
@@ -50,10 +59,13 @@ fun main() = application {
         }
     }
 
+    val appIcon = remember { loadAppIcon() }
+
     Window(
         onCloseRequest = ::quit,
         title = "${currentFile?.name ?: "제목 없음"}${if (state.isDirty) " *" else ""} — CoffeeBench",
         state = rememberWindowState(width = 1440.dp, height = 900.dp),
+        icon = appIcon,
     ) {
         val doc = remember {
             DocumentActions(

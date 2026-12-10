@@ -76,3 +76,14 @@
 - **저장 동작**(데스크톱): 새로 만들기 Ctrl+N, 열기 Ctrl+O, 저장 Ctrl+S, 다른 이름으로 저장 Ctrl+Shift+S, 최근 파일 10개, 시작할 때 마지막 파일 열기, 닫거나 다른 파일을 열 때 저장 확인(제목 표시줄에 `*` 표시).
 - **자동 백업**: 저장 안 한 변경이 있으면 1분마다 백업 폴더에 쓴다(원본은 건드리지 않음). 비정상 종료 뒤 시작하면 앱 안에서 복구 여부를 묻는다.
 - 사용자 설정 폴더: Windows `%APPDATA%\CoffeeBench` (calibration.properties, settings.properties, library.xml, backup\).
+
+## 앱 아이콘과 배포 (확정)
+
+- **디자인**: 연갈색 둥근 사각형 판에 크림색 라테 아트 소용돌이를 넣었다. 가운데는 에스프레소 원(크레마 테두리)이고, 그 안에 둥근 굵은 "CB"와 단순한 자 눈금이 있다. 자는 기준선과 양 끝의 큰 눈금 둘, 1/3·2/3 지점의 작은 눈금 둘로 되어 있다. JetBrains 아이콘과 같은 요소(각진 도형, 검은 정사각형, 흰 밑줄)는 쓰지 않는다.
+- **생성**: `tools/icon/IconGen.java`가 아이콘을 만들고, `tools/icon/apply-icon.ps1`이 각 위치로 복사한다. 아이콘을 바꿀 때는 생성기를 고친 뒤 스크립트를 다시 실행한다. 글자는 경로로 저장되므로 폰트 설치 여부와 무관하다.
+- **적용 위치**:
+  - 데스크톱 창·작업 표시줄: `app-desktop/src/main/resources/icon.png`
+  - 설치 파일: `app-desktop/icons/icon.ico`, Linux용 `icon.png`
+  - 안드로이드 적응형 아이콘: `app-mobile/src/main/res/drawable`, `mipmap-anydpi-v26`
+  - 원본 SVG: `docs/icon.svg`
+- **배포(데스크톱)**: `./gradlew :app-desktop:packageMsi` 또는 `packageExe`로 Windows 설치 파일을 만든다. 시작 메뉴와 바로 가기가 생기고, 설치 폴더를 고를 수 있다. upgradeUuid는 고정값을 유지한다. 설치 파일 설명은 영어로 쓴다(WiX가 한글 설명에서 실패함).
