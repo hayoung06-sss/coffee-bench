@@ -1,6 +1,9 @@
 package com.hayoung.coffeebench.render2d
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +39,19 @@ import com.hayoung.coffeebench.core.GroupId
 import com.hayoung.coffeebench.core.Part
 import com.hayoung.coffeebench.core.PartId
 import com.hayoung.coffeebench.core.SetId
+
+/** 목록 행 배경: 선택이면 강조색, 마우스를 올리면 옅은 회색, 손가락 모양 커서. */
+@Composable
+internal fun Modifier.rowHighlight(selected: Boolean): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val color = when {
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        else -> Color.Transparent
+    }
+    return this.hoverable(source).pointerHoverIcon(PointerIcon.Hand).background(color)
+}
 
 /** 클릭 시 Shift 여부를 함께 알려준다. */
 internal fun Modifier.clickWithShift(onClick: (shift: Boolean) -> Unit) = pointerInput(onClick) {
@@ -68,7 +86,7 @@ fun OutlinePanel(state: BenchState, modifier: Modifier = Modifier) {
         fun partRow(p: Part, depth: Int) {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(if (p.id in state.selection) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .rowHighlight(p.id in state.selection)
                     .clickWithShift { shift -> select(setOf(p.id), shift) }
                     .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -88,7 +106,7 @@ fun OutlinePanel(state: BenchState, modifier: Modifier = Modifier) {
             val ids = members.map { it.id }.toSet()
             Row(
                 Modifier.fillMaxWidth()
-                    .background(if (ids.isNotEmpty() && state.selection.containsAll(ids)) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .rowHighlight(ids.isNotEmpty() && state.selection.containsAll(ids))
                     .clickWithShift { shift -> select(ids, shift) }
                     .padding(start = (depth * 14).dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -118,7 +136,10 @@ fun OutlinePanel(state: BenchState, modifier: Modifier = Modifier) {
         layout.sets.forEach { s ->
             val members = layout.partsInSet(s.id).map { it.id }.toSet()
             Row(
-                Modifier.fillMaxWidth().clickWithShift { shift -> select(members, shift) }.padding(vertical = 2.dp),
+                Modifier.fillMaxWidth()
+                    .rowHighlight(members.isNotEmpty() && state.selection.containsAll(members))
+                    .clickWithShift { shift -> select(members, shift) }
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VisibilityToggle(!s.hidden) { show -> state.edit(layout.updateSet(s.id) { it.copy(hidden = !show) }) }

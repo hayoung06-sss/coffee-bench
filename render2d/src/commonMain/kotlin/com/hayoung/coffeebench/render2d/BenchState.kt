@@ -49,6 +49,8 @@ class BenchState(initial: Layout = Layout()) {
     var canvasOrigin by mutableStateOf(Offset.Zero)
     /** Space를 누르고 있으면 왼쪽 드래그가 화면 이동이 된다. */
     var spaceHeld by mutableStateOf(false)
+    /** 우클릭 메뉴를 연 캔버스 안 위치(px). 닫혀 있으면 null. */
+    var contextMenuAt by mutableStateOf<Offset?>(null)
     /** 사각형 선택 중인 화면 영역. */
     var marquee by mutableStateOf<Pair<Offset, Offset>?>(null)
 
@@ -173,6 +175,10 @@ class BenchState(initial: Layout = Layout()) {
         val roots = selectedParts().mapNotNull(layout::rootGroupOf).toSet()
         if (roots.isEmpty()) return
         edit(roots.fold(layout) { l, g -> l.ungroup(g) })
+    }
+
+    fun bringSelectionToFront() {
+        if (selection.isNotEmpty()) edit(layout.bringToFront(selection))
     }
 
     fun setHidden(ids: Set<PartId>, hidden: Boolean) = edit(layout.updateParts(ids) { it.copy(hidden = hidden) })

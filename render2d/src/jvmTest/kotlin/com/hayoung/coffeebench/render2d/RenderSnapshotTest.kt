@@ -7,7 +7,11 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.hayoung.coffeebench.core.Calibration
 import com.hayoung.coffeebench.core.DefaultLibrary
@@ -83,6 +87,39 @@ class RenderSnapshotTest {
                 waitForIdle()
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "toolbar_$w.png"))
             }
+        }
+    }
+
+    @Test
+    fun setRowHoverAndContextMenu() {
+        val out = dir ?: return
+        runDesktopComposeUiTest(width = 1200, height = 760) {
+            val state = BenchState()
+            setContent {
+                BenchScreen(
+                    state = state, library = Library(DefaultLibrary.items), onLibraryChange = {},
+                    calibration = Calibration(4.0), fallbackPxPerMm = 4.0, displayName = "테스트", onCalibrationChange = {},
+                )
+            }
+            waitForIdle()
+            runOnIdle {
+                state.place(PartSpec("판", Size3.mm(40.0, 25.0, 1.0)), state.viewCenterWorld)
+                state.addSetFromSelection("전원부")
+                state.selection = emptySet()
+            }
+            onNodeWithText("배치 목록").performClick()
+            waitForIdle()
+            onNodeWithText("전원부 (1)").performMouseInput { moveTo(center) }
+            waitForIdle()
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "set_hover.png"))
+            onNodeWithTag(BENCH_CANVAS_TAG).performMouseInput {
+                moveTo(center)
+                press(androidx.compose.ui.test.MouseButton.Secondary)
+                release(androidx.compose.ui.test.MouseButton.Secondary)
+            }
+            waitForIdle()
+            // 메뉴는 별도 팝업(두 번째 루트)이다.
+            ImageIO.write(onAllNodes(isRoot())[1].captureToImage().toAwtImage(), "png", File(out, "context_menu.png"))
         }
     }
 }

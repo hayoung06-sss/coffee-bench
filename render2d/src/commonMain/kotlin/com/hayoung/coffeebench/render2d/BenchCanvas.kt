@@ -17,11 +17,13 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -42,7 +44,11 @@ import kotlin.math.pow
 
 private sealed interface Gesture {
     data object None : Gesture
-    data class Pan(val startPointer: Offset, val startPan: Offset) : Gesture
+    /**
+     * 화면 이동. [contextClick]이면 오른쪽 버튼으로 시작한 것으로, 거의 움직이지 않고 떼면
+     * 이동 대신 우클릭 메뉴를 연다.
+     */
+    data class Pan(val startPointer: Offset, val startPan: Offset, val contextClick: Boolean = false) : Gesture
     /** 선택 부품들을 옮기는 중. [parts]는 시작 시점의 모습. */
     data class Move(val parts: List<Part>, val startWorld: Vec2, val startBounds: Bounds) : Gesture
     data class Rotate(val parts: List<Part>, val pivot: Vec2, val startPointerAngle: Double) : Gesture
@@ -97,6 +103,7 @@ fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifie
         modifier
             // 캔버스 밖(패널·툴바)으로 그리지 않는다.
             .clipToBounds()
+            .testTag(BENCH_CANVAS_TAG)
             .onSizeChanged { state.viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
             .onGloballyPositioned { state.canvasOrigin = it.boundsInWindow().topLeft }
             .pointerInput(state) { handlePointer(state, onFocusRequest) },
@@ -144,6 +151,9 @@ fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifie
         }
     }
 }
+
+/** 테스트에서 캔버스를 찾는 태그. */
+const val BENCH_CANVAS_TAG = "bench-canvas"
 
 internal val OverlapRed = Color(0xFFD32F2F)
 
@@ -229,9 +239,10 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
             when (event.type) {
                 PointerEventType.Press -> {
                     onFocusRequest()
+                    state.contextMenuAt = null
                     val panRequested = !event.buttons.isPrimaryPressed || state.spaceHeld
                     gesture = if (panRequested) {
-                        Gesture.Pan(pos, state.pan)
+                        Gesture.Pan(pos, state.pan, contextClick = event.buttons.isSecondaryPressed && !state.spaceHeld)
                     } else {
                         beginGesture(state, pos, ctrl = mods.isCtrlPressed, shift = mods.isShiftPressed)
                     }
@@ -244,9 +255,13 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
                 }
 
                 PointerEventType.Release -> {
-                    when (gesture) {
+                    when (val g = gesture) {
                         is Gesture.Move, is Gesture.Rotate -> state.commit()
                         is Gesture.Marquee -> state.marquee = null
+                        is Gesture.Pan -> if (g.contextClick && (pos - g.startPointer).getDistance() <= CLICK_SLOP_PX) {
+                            state.pan = g.startPan
+                            openContextMenu(state, pos)
+                        }
                         else -> Unit
                     }
                     gesture = Gesture.None
@@ -263,6 +278,16 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
             }
         }
     }
+}
+
+/** 오른쪽 버튼을 이만큼 이하로 움직이고 떼면 클릭(메뉴)으로 본다. */
+private const val CLICK_SLOP_PX = 4f
+
+/** 부품 위에서 우클릭: 그 부품이 선택에 없으면 그 부품(묶음 단위)을 선택하고 메뉴를 연다. 빈 곳이면 열지 않는다. */
+private fun openContextMenu(state: BenchState, pos: Offset) {
+    val hit = state.layout.topmostAt(state.toWorld(pos)) ?: return
+    if (hit.id !in state.selection) state.selection = state.unitOf(hit, direct = false)
+    state.contextMenuAt = pos
 }
 
 private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: Boolean): Gesture {
@@ -292,7 +317,10 @@ private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: B
 private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, free: Boolean) {
     when (gesture) {
         Gesture.None -> Unit
-        is Gesture.Pan -> state.pan = gesture.startPan + (pos - gesture.startPointer)
+        is Gesture.Pan -> {
+            val d = pos - gesture.startPointer
+            if (!gesture.contextClick || d.getDistance() > CLICK_SLOP_PX) state.pan = gesture.startPan + d
+        }
         is Gesture.Move -> {
             val d = state.toWorld(pos) - gesture.startWorld
             var delta = Point.mm(d.x, d.y)

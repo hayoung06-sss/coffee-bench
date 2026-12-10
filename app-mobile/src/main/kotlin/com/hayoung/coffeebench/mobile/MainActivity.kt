@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
                     calibration = it
                     prefs.edit().putFloat(key, it.pxPerMm.toFloat()).apply()
                 },
+                // 휴대폰에는 Ctrl+Z 같은 단축키가 없으므로 버튼으로 둔다.
+                showUndoRedoButtons = true,
             )
         }
     }

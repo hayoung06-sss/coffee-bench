@@ -4,6 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
+import kotlin.test.assertNull
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -143,5 +149,52 @@ class BenchScreenUiTest {
         waitForIdle()
         assertEquals("LED 5mm 초록", state.layout.parts.single().name)
         assertEquals(p.topLeft(), state.layout.parts.single().topLeft())
+    }
+
+    @Test
+    fun rightClickOpensMenuAndDeletes() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        waitForIdle()
+        runOnIdle { state.place(PartSpec("판", Size3.mm(30.0, 20.0, 1.0)), state.viewCenterWorld); state.selection = emptySet() }
+        waitForIdle()
+        onNodeWithTag(BENCH_CANVAS_TAG).performMouseInput {
+            moveTo(center)
+            press(MouseButton.Secondary)
+            release(MouseButton.Secondary)
+        }
+        waitForIdle()
+        assertEquals(1, state.selection.size, "우클릭한 부품이 선택된다")
+        onNodeWithText("연결 시작 (3단계)").assertIsNotEnabled()
+        onNode(hasText("삭제") and hasText("Delete")).performClick()
+        waitForIdle()
+        assertTrue(state.layout.parts.isEmpty())
+        assertNull(state.contextMenuAt)
+    }
+
+    @Test
+    fun rightDragPansWithoutMenu() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        waitForIdle()
+        runOnIdle { state.place(PartSpec("판", Size3.mm(30.0, 20.0, 1.0)), state.viewCenterWorld) }
+        waitForIdle()
+        val before = state.pan
+        onNodeWithTag(BENCH_CANVAS_TAG).performMouseInput {
+            moveTo(center)
+            press(MouseButton.Secondary)
+            moveBy(androidx.compose.ui.geometry.Offset(60f, 20f))
+            release(MouseButton.Secondary)
+        }
+        waitForIdle()
+        assertEquals(before + androidx.compose.ui.geometry.Offset(60f, 20f), state.pan)
+        assertNull(state.contextMenuAt)
+    }
+
+    @Test
+    fun undoRedoButtonsHiddenOnDesktop() = runComposeUiTest {
+        setContent(content(BenchState()))
+        onAllNodesWithText("실행 취소").assertCountEquals(0)
+        onAllNodesWithText("다시 실행").assertCountEquals(0)
     }
 }

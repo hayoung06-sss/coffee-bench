@@ -73,6 +73,7 @@ import kotlin.time.ExperimentalTime
  * @param fallbackPxPerMm 보정 전에 쓸 추정값(운영체제가 알려준 DPI 기준).
  * @param displayName 보정값이 묶인 화면 이름(상태 표시줄에 표시).
  * @param notice 앱이 띄울 한 줄 알림(저장됨, 오류 등).
+ * @param showUndoRedoButtons 도구 모음에 실행 취소·다시 실행 버튼을 둘지. 단축키가 없는 모바일에서만 켠다.
  */
 @Composable
 fun BenchScreen(
@@ -84,6 +85,7 @@ fun BenchScreen(
     displayName: String,
     onCalibrationChange: (Calibration) -> Unit,
     notice: String? = null,
+    showUndoRedoButtons: Boolean = false,
 ) {
     state.pxPerMm = calibration?.pxPerMm ?: fallbackPxPerMm
     var calibrating by remember { mutableStateOf(false) }
@@ -100,7 +102,7 @@ fun BenchScreen(
                     onCancel = { calibrating = false },
                 )
             } else {
-                Workbench(state, library, onLibraryChange, calibration, displayName, notice, onCalibrate = { calibrating = true })
+                Workbench(state, library, onLibraryChange, calibration, displayName, notice, showUndoRedoButtons, onCalibrate = { calibrating = true })
             }
         }
     }
@@ -129,6 +131,7 @@ private fun Workbench(
     calibration: Calibration?,
     displayName: String,
     notice: String?,
+    showUndoRedoButtons: Boolean,
     onCalibrate: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
@@ -180,6 +183,7 @@ private fun Workbench(
             Toolbar(
                 state,
                 onAddBox = { addDialog = true },
+                showUndoRedo = showUndoRedoButtons,
                 onCalibrate = onCalibrate,
                 leftOpen = leftOpen, onToggleLeft = { leftOpen = !leftOpen },
                 rightOpen = rightOpen, onToggleRight = { rightOpen = !rightOpen },
@@ -215,6 +219,7 @@ private fun Workbench(
                         .onKeyEvent { handleKey(state, it) },
                 ) {
                     BenchCanvas(state, onFocusRequest = { focus.requestFocus() }, modifier = Modifier.fillMaxSize())
+                    PartContextMenu(state, onSaveToLibrary = ::saveToLibrary)
                 }
                 if (rightOpen) {
                     VerticalDivider()
@@ -306,6 +311,7 @@ private fun handleKey(state: BenchState, e: KeyEvent): Boolean {
 private fun Toolbar(
     state: BenchState,
     onAddBox: () -> Unit,
+    showUndoRedo: Boolean,
     onCalibrate: () -> Unit,
     leftOpen: Boolean, onToggleLeft: () -> Unit,
     rightOpen: Boolean, onToggleRight: () -> Unit,
@@ -321,8 +327,10 @@ private fun Toolbar(
         TextButton(onClick = onToggleLeft) { Text(if (leftOpen) "◧ 패널 닫기" else "◧ 패널") }
         TextButton(onClick = onAddBox) { Text("상자 추가") }
         Spacer(Modifier.width(8.dp))
-        TextButton(onClick = state::undo, enabled = state.history.canUndo) { Text("실행 취소") }
-        TextButton(onClick = state::redo, enabled = state.history.canRedo) { Text("다시 실행") }
+        if (showUndoRedo) {
+            TextButton(onClick = state::undo, enabled = state.history.canUndo) { Text("실행 취소") }
+            TextButton(onClick = state::redo, enabled = state.history.canRedo) { Text("다시 실행") }
+        }
         TextButton(onClick = state::duplicateSelected, enabled = has) { Text("복제") }
         TextButton(onClick = { state.rotateSelected(Angle.deg(90)) }, enabled = has) { Text("90° 회전") }
         TextButton(onClick = { state.groupSelected() }, enabled = state.canGroup) { Text("묶기") }
