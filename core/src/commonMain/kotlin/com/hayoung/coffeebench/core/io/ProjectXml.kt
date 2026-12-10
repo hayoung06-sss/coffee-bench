@@ -20,6 +20,8 @@ import kotlinx.serialization.Serializable
 import nl.adaptivity.xmlutil.serialization.XML
 import nl.adaptivity.xmlutil.serialization.XmlElement
 import nl.adaptivity.xmlutil.serialization.XmlSerialName
+import nl.adaptivity.xmlutil.XmlDeclMode
+import nl.adaptivity.xmlutil.core.XmlVersion
 import nl.adaptivity.xmlutil.xmlStreaming
 import kotlin.math.abs
 import kotlin.math.round
@@ -35,8 +37,11 @@ object ProjectXml {
 
     // 버전이 고정된 기본 설정을 써서 라이브러리 업데이트로 파일 형식이 바뀌지 않게 한다.
     private val xml = XML.recommended_1_0 {
-        indentString = "  "
         recommended_1_0_0 { ignoreUnknownChildren() }
+        // 정책 설정 뒤에 둬야 덮어써지지 않는다.
+        xmlVersion = XmlVersion.XML10
+        xmlDeclMode = XmlDeclMode.Charset
+        indentString = "  "
     }
 
     fun encode(layout: Layout): String = xml.encodeToString(ProjectDto.serializer(), layout.toDto())

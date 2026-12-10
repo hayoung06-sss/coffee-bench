@@ -5,24 +5,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.Size
 import com.hayoung.coffeebench.core.Angle
+import com.hayoung.coffeebench.core.Bounds
 import com.hayoung.coffeebench.core.Part
+import com.hayoung.coffeebench.core.PartId
 import com.hayoung.coffeebench.core.Point
 import com.hayoung.coffeebench.core.Vec2
+import com.hayoung.coffeebench.core.snapOffset
 import com.hayoung.coffeebench.core.vec
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -33,18 +42,39 @@ import kotlin.math.pow
 private sealed interface Gesture {
     data object None : Gesture
     data class Pan(val startPointer: Offset, val startPan: Offset) : Gesture
-    /** [grab] = 부품 중심 − 누른 지점(mm). */
-    data class Move(val part: Part, val grab: Vec2) : Gesture
-    data class Rotate(val part: Part, val startPointerAngle: Double) : Gesture
+    /** 선택 부품들을 옮기는 중. [parts]는 시작 시점의 모습. */
+    data class Move(val parts: List<Part>, val startWorld: Vec2, val startBounds: Bounds) : Gesture
+    data class Rotate(val parts: List<Part>, val pivot: Vec2, val startPointerAngle: Double) : Gesture
+    data class Marquee(val start: Offset, val base: Set<PartId>) : Gesture
+}
+
+/** 회전 핸들을 붙일 틀: 부품 하나면 그 부품, 여럿이면 선택 경계 상자. */
+private data class Frame(val center: Vec2, val halfHeight: Double, val rotation: Angle)
+
+private fun BenchState.selectionFrame(): Frame? {
+    singleSelected()?.let { return Frame(it.center.vec, it.size.h.mm / 2, it.rotation) }
+    val b = selectionBounds() ?: return null
+    return Frame(b.center, (b.maxY - b.minY) / 2, Angle.ZERO)
+}
+
+/** 회전 핸들의 화면 위치: (위쪽 변 가운데, 손잡이). */
+private fun BenchState.rotationHandle(): Pair<Offset, Offset>? {
+    val f = selectionFrame() ?: return null
+    val gapMm = BenchState.HANDLE_GAP_PX / scale
+    val edge = f.center + Vec2(0.0, -f.halfHeight).rotated(f.rotation)
+    val knob = f.center + Vec2(0.0, -f.halfHeight - gapMm).rotated(f.rotation)
+    return toScreen(edge) to toScreen(knob)
 }
 
 /**
- * 위에서 본 작업대. 격자, 부품, 선택·회전 핸들을 그리고 마우스 조작을 처리한다.
+ * 위에서 본 작업대.
  *
- * - 빈 곳 드래그 또는 가운데·오른쪽 버튼 드래그: 화면 이동
- * - 부품 드래그: 이동(격자 스냅, Alt로 끄기)
+ * - 클릭: 부품 선택(묶음이면 가장 바깥 묶음 전체), Ctrl+클릭: 묶음 무시하고 그 부품만, Shift+클릭: 선택에 더하기/빼기
+ * - 부품 드래그: 선택 전체 이동(격자 스냅, Alt로 끄기)
  * - 회전 핸들 드래그: 회전(15° 스냅, Alt로 끄기)
- * - 휠: 커서 위치 기준 확대·축소
+ * - 빈 곳 드래그: 사각형 선택(Shift로 더하기)
+ * - 가운데·오른쪽 버튼 드래그, Space+드래그, 휠·터치패드 스크롤: 화면 이동 (Shift+휠: 가로)
+ * - Ctrl+휠, 터치패드 핀치: 확대·축소
  */
 @Composable
 fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifier = Modifier) {
@@ -55,33 +85,64 @@ fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifie
         gridMinor = colors.outlineVariant.copy(alpha = 0.35f),
         gridMajor = colors.outlineVariant,
         axis = colors.outline,
-        partFill = colors.primaryContainer.copy(alpha = 0.55f),
-        partStroke = colors.onPrimaryContainer,
+        partFill = colors.primaryContainer,
+        partStroke = colors.onSurfaceVariant,
         selection = colors.primary,
-        overlap = Color(0xFFD32F2F),
+        overlap = OverlapRed,
         text = colors.onSurface,
     )
 
     Canvas(
         modifier
             .onSizeChanged { state.viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
+            .onGloballyPositioned { state.canvasOrigin = it.boundsInWindow().topLeft }
             .pointerInput(state) { handlePointer(state, onFocusRequest) },
     ) {
         drawRect(palette.background)
         drawGrid(state, palette)
-        val overlapping = state.layout.overlappingIds()
-        for (part in state.layout.parts) {
-            drawPart(state, part, palette, overlap = part.id in overlapping, selected = part.id == state.selected)
+        val layout = state.layout
+        val overlapping = layout.overlappingIds()
+        for (part in layout.parts) {
+            val visible = layout.isVisible(part)
+            val selected = part.id in state.selection
+            if (visible) drawPart(state, part, palette, overlap = part.id in overlapping, selected = selected)
+            else if (selected) drawHiddenSelected(state, part, palette)
+        }
+        for (part in layout.parts) {
+            if (!layout.isVisible(part)) continue
             val label = textMeasurer.measure(part.name, TextStyle(fontSize = 11.sp, color = palette.text))
             val c = state.toScreen(part.center.vec)
-            val minSide = minOf(part.size.w.mm, part.size.h.mm) * state.scale
-            if (label.size.width < maxOf(part.size.w.mm, part.size.h.mm) * state.scale && label.size.height < minSide) {
+            val longSide = maxOf(part.size.w.mm, part.size.h.mm) * state.scale
+            val shortSide = minOf(part.size.w.mm, part.size.h.mm) * state.scale
+            if (label.size.width < longSide && label.size.height < shortSide) {
                 drawText(label, topLeft = c - Offset(label.size.width / 2f, label.size.height / 2f))
             }
         }
-        state.selectedPart()?.let { drawRotationHandle(state, it, palette) }
+        if (state.selection.size > 1) {
+            state.selectionBounds()?.let { b ->
+                val tl = state.toScreen(Vec2(b.minX, b.minY))
+                val br = state.toScreen(Vec2(b.maxX, b.maxY))
+                drawRect(
+                    palette.selection, tl, Size(br.x - tl.x, br.y - tl.y),
+                    style = Stroke(1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
+                )
+            }
+        }
+        state.rotationHandle()?.let { (edge, knob) ->
+            drawLine(palette.selection, edge, knob, 1.5f)
+            drawCircle(palette.background, BenchState.HANDLE_RADIUS_PX, knob)
+            drawCircle(palette.selection, BenchState.HANDLE_RADIUS_PX, knob, style = Stroke(2f))
+        }
+        state.marquee?.let { (a, b) ->
+            val tl = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
+            val size = Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y))
+            drawRect(palette.selection.copy(alpha = 0.08f), tl, size)
+            drawRect(palette.selection, tl, size, style = Stroke(1f))
+        }
     }
 }
+
+internal val OverlapRed = Color(0xFFD32F2F)
 
 private class CanvasPalette(
     val background: Color,
@@ -125,14 +186,19 @@ private fun DrawScope.drawGrid(state: BenchState, p: CanvasPalette) {
     drawLine(p.axis, Offset(0f, origin.y), Offset(size.width, origin.y), 1.5f)
 }
 
-private fun DrawScope.drawPart(state: BenchState, part: Part, p: CanvasPalette, overlap: Boolean, selected: Boolean) {
+private fun partPath(state: BenchState, part: Part): Path {
     val pts = part.footprint().map(state::toScreen)
-    val path = Path().apply {
+    return Path().apply {
         moveTo(pts[0].x, pts[0].y)
         for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
         close()
     }
-    drawPath(path, p.partFill)
+}
+
+private fun DrawScope.drawPart(state: BenchState, part: Part, p: CanvasPalette, overlap: Boolean, selected: Boolean) {
+    val path = partPath(state, part)
+    val fill = part.spec.color?.let { Color(0xFF000000.toInt() or it.value).copy(alpha = 0.35f) } ?: p.partFill.copy(alpha = 0.55f)
+    drawPath(path, fill)
     // 겹침(빨강)을 굵게 먼저 그리고 선택(파랑)을 안쪽에 얹어 둘 다 보이게 한다.
     if (overlap) drawPath(path, p.overlap, style = Stroke(width = if (selected) 5f else 2f))
     when {
@@ -141,53 +207,58 @@ private fun DrawScope.drawPart(state: BenchState, part: Part, p: CanvasPalette, 
     }
 }
 
-/** 회전 핸들의 화면 위치: 부품 위쪽 변 가운데에서 바깥쪽으로 일정 px. */
-internal fun rotationHandle(state: BenchState, part: Part): Pair<Offset, Offset> {
-    val gapMm = BenchState.HANDLE_GAP_PX / state.scale
-    val c = part.center.vec
-    val edge = c + Vec2(0.0, -part.size.h.mm / 2).rotated(part.rotation)
-    val knob = c + Vec2(0.0, -part.size.h.mm / 2 - gapMm).rotated(part.rotation)
-    return state.toScreen(edge) to state.toScreen(knob)
+/** 숨긴 부품을 목록에서 선택했을 때: 점선 외곽만. */
+private fun DrawScope.drawHiddenSelected(state: BenchState, part: Part, p: CanvasPalette) {
+    drawPath(
+        partPath(state, part), p.selection,
+        style = Stroke(1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))),
+    )
 }
 
-private fun DrawScope.drawRotationHandle(state: BenchState, part: Part, p: CanvasPalette) {
-    val (edge, knob) = rotationHandle(state, part)
-    drawLine(p.selection, edge, knob, 1.5f)
-    drawCircle(p.background, BenchState.HANDLE_RADIUS_PX, knob)
-    drawCircle(p.selection, BenchState.HANDLE_RADIUS_PX, knob, style = Stroke(2f))
-}
-
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handlePointer(
-    state: BenchState,
-    onFocusRequest: () -> Unit,
-) {
+private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRequest: () -> Unit) {
     awaitPointerEventScope {
         var gesture: Gesture = Gesture.None
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
             val pos = change.position
-            val free = event.keyboardModifiers.isAltPressed
+            val mods = event.keyboardModifiers
             when (event.type) {
                 PointerEventType.Press -> {
                     onFocusRequest()
-                    gesture = beginGesture(state, pos, primary = event.buttons.isPrimaryPressed)
+                    val panRequested = !event.buttons.isPrimaryPressed || state.spaceHeld
+                    gesture = if (panRequested) {
+                        Gesture.Pan(pos, state.pan)
+                    } else {
+                        beginGesture(state, pos, ctrl = mods.isCtrlPressed, shift = mods.isShiftPressed)
+                    }
                     change.consume()
                 }
 
                 PointerEventType.Move -> {
                     state.cursor = state.toWorld(pos)
-                    continueGesture(state, gesture, pos, free)
+                    continueGesture(state, gesture, pos, free = mods.isAltPressed)
                 }
 
                 PointerEventType.Release -> {
-                    if (gesture is Gesture.Move || gesture is Gesture.Rotate) state.commit()
+                    when (gesture) {
+                        is Gesture.Move, is Gesture.Rotate -> state.commit()
+                        is Gesture.Marquee -> state.marquee = null
+                        else -> Unit
+                    }
                     gesture = Gesture.None
                 }
 
                 PointerEventType.Scroll -> {
-                    val dy = change.scrollDelta.y
-                    if (dy != 0f) state.zoomBy(1.15.pow(-dy.toDouble()), pos)
+                    val d = change.scrollDelta
+                    if (mods.isCtrlPressed) {
+                        if (d.y != 0f) state.zoomBy(1.15.pow(-d.y.toDouble()), pos)
+                    } else {
+                        // Shift+세로 휠은 가로 이동으로 바꾼다.
+                        val dx = if (mods.isShiftPressed && d.x == 0f) d.y else d.x
+                        val dy = if (mods.isShiftPressed && d.x == 0f) 0f else d.y
+                        state.pan -= Offset(dx, dy) * SCROLL_PAN_PX
+                    }
                     change.consume()
                 }
 
@@ -197,23 +268,31 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handlePo
     }
 }
 
-private fun beginGesture(state: BenchState, pos: Offset, primary: Boolean): Gesture {
-    if (!primary) return Gesture.Pan(pos, state.pan)
+/** 휠 한 칸에 화면이 움직이는 거리(px). */
+private const val SCROLL_PAN_PX = 48f
+
+private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: Boolean): Gesture {
     val world = state.toWorld(pos)
-    state.selectedPart()?.let { sel ->
-        val (_, knob) = rotationHandle(state, sel)
+    state.rotationHandle()?.let { (_, knob) ->
         if (hypot(pos.x - knob.x, pos.y - knob.y) <= BenchState.HANDLE_RADIUS_PX + 4f) {
-            return Gesture.Rotate(sel, pointerAngle(sel, world))
+            val f = state.selectionFrame()!!
+            return Gesture.Rotate(state.selectedParts(), f.center, pointerAngle(f.center, world))
         }
     }
     val hit = state.layout.topmostAt(world)
-    return if (hit != null) {
-        state.selected = hit.id
-        Gesture.Move(hit, hit.center.vec - world)
-    } else {
-        state.selected = null
-        Gesture.Pan(pos, state.pan)
+    if (hit == null) {
+        val base = if (shift) state.selection else emptySet()
+        state.selection = base
+        return Gesture.Marquee(pos, base)
     }
+    val unit = state.unitOf(hit, direct = ctrl)
+    if (shift) {
+        state.selection = if (state.selection.containsAll(unit)) state.selection - unit else state.selection + unit
+        return Gesture.None
+    }
+    if (!state.selection.containsAll(unit) || ctrl) state.selection = unit
+    val parts = state.selectedParts()
+    return Gesture.Move(parts, world, state.selectionBounds()!!)
 }
 
 private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, free: Boolean) {
@@ -221,22 +300,47 @@ private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, fr
         Gesture.None -> Unit
         is Gesture.Pan -> state.pan = gesture.startPan + (pos - gesture.startPointer)
         is Gesture.Move -> {
-            val c = state.toWorld(pos) + gesture.grab
-            var moved = gesture.part.copy(center = Point.mm(c.x, c.y))
-            if (!free) moved = moved.snappedToGrid(state.snapStep)
-            state.preview(state.layout.update(moved.id) { moved })
+            val d = state.toWorld(pos) - gesture.startWorld
+            var delta = Point.mm(d.x, d.y)
+            if (!free) {
+                val b = gesture.startBounds
+                val moved = Bounds(b.minX + delta.x.mm, b.minY + delta.y.mm, b.maxX + delta.x.mm, b.maxY + delta.y.mm)
+                delta += snapOffset(moved, state.snapStep)
+            }
+            val byId = gesture.parts.associateBy { it.id }
+            state.preview(state.layout.updateParts(byId.keys) { byId.getValue(it.id).translate(delta) })
         }
 
         is Gesture.Rotate -> {
-            val delta = pointerAngle(gesture.part, state.toWorld(pos)) - gesture.startPointerAngle
-            var angle = gesture.part.rotation + Angle.rad(delta)
-            if (!free) angle = angle.snap(BenchState.ROTATE_SNAP)
-            state.preview(state.layout.update(gesture.part.id) { it.copy(rotation = angle) })
+            val raw = pointerAngle(gesture.pivot, state.toWorld(pos)) - gesture.startPointerAngle
+            var delta = Angle.rad(raw)
+            if (!free) {
+                // 부품 하나면 결과 각도가, 여럿이면 회전량이 15° 단위가 되게 한다.
+                val single = gesture.parts.singleOrNull()
+                delta = if (single != null) {
+                    (single.rotation + delta).snap(BenchState.ROTATE_SNAP) - single.rotation
+                } else {
+                    delta.snap(BenchState.ROTATE_SNAP)
+                }
+            }
+            val byId = gesture.parts.associateBy { it.id }
+            state.preview(state.layout.updateParts(byId.keys) { byId.getValue(it.id).rotateAround(gesture.pivot, delta) })
+        }
+
+        is Gesture.Marquee -> {
+            state.marquee = gesture.start to pos
+            val a = state.toWorld(gesture.start)
+            val b = state.toWorld(pos)
+            val area = Bounds(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
+            val inside = state.layout.visibleInside(area).map { it.id }.toSet()
+            // 묶음은 통째로 들어올 때만 선택한다.
+            val units = state.layout.parts(inside).map { state.layout.selectionFor(it) }.filter { inside.containsAll(it) }
+            state.selection = gesture.base + units.flatten()
         }
     }
 }
 
-private fun pointerAngle(part: Part, world: Vec2): Double {
-    val d = world - part.center.vec
+private fun pointerAngle(pivot: Vec2, world: Vec2): Double {
+    val d = world - pivot
     return atan2(d.y, d.x)
 }

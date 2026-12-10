@@ -1,0 +1,121 @@
+package com.hayoung.coffeebench.render2d
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.runComposeUiTest
+import com.hayoung.coffeebench.core.Calibration
+import com.hayoung.coffeebench.core.DefaultLibrary
+import com.hayoung.coffeebench.core.Length
+import com.hayoung.coffeebench.core.Library
+import com.hayoung.coffeebench.core.PartSpec
+import com.hayoung.coffeebench.core.Size3
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** 마우스 없이 화면 동작을 확인한다. */
+@OptIn(ExperimentalTestApi::class)
+class BenchScreenUiTest {
+    private fun content(state: BenchState, onLibrary: (Library) -> Unit = {}) = @androidx.compose.runtime.Composable {
+        var library by androidx.compose.runtime.remember { mutableStateOf(Library(DefaultLibrary.items)) }
+        BenchScreen(
+            state = state,
+            library = library,
+            onLibraryChange = { library = it; onLibrary(it) },
+            calibration = Calibration(4.0),
+            fallbackPxPerMm = 4.0,
+            displayName = "테스트",
+            onCalibrationChange = {},
+        )
+    }
+
+    @Test
+    fun addButtonPlacesAndSelectsPart() = runComposeUiTest {
+        val state = BenchState()
+        var lastLibrary: Library? = null
+        setContent(content(state) { lastLibrary = it })
+        onAllNodesWithText("추가").onFirst().performClick()
+        waitForIdle()
+        assertEquals(1, state.layout.parts.size)
+        assertEquals(setOf(state.layout.parts.single().id), state.selection)
+        // 최근 사용 시각이 기록된다.
+        assertNotNull(lastLibrary!!.items.first { it.spec.name == state.layout.parts.single().name }.lastUsed)
+        // 인스펙터에 이름이 보인다.
+        onNodeWithText("인스펙터").assertExists()
+    }
+
+    @Test
+    fun inspectorXCommitsOnEnterAsOneUndoStep() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        runOnIdle { state.place(PartSpec("판", Size3.mm(20.0, 10.0, 1.0))) }
+        waitForIdle()
+        val x = onNode(hasSetTextAction() and hasText("X (mm)", substring = true))
+        x.performTextReplacement("12.5")
+        x.performImeAction()
+        waitForIdle()
+        assertEquals(Length.mm(12.5), state.layout.parts.single().topLeft().x)
+        runOnIdle { state.undo() }
+        waitForIdle()
+        assertTrue(state.layout.parts.single().topLeft().x != Length.mm(12.5))
+    }
+
+    @Test
+    fun invalidInspectorInputIsNotApplied() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        runOnIdle { state.place(PartSpec("판", Size3.mm(20.0, 10.0, 1.0))) }
+        waitForIdle()
+        val before = state.layout
+        val w = onNode(hasSetTextAction() and hasText("가로", substring = true))
+        w.performTextReplacement("abc")
+        w.performImeAction()
+        waitForIdle()
+        assertEquals(before, state.layout)
+    }
+
+    @Test
+    fun groupButtonGroupsSelection() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        runOnIdle {
+            state.place(PartSpec("a", Size3.mm(10.0, 10.0, 1.0)))
+            state.place(PartSpec("b", Size3.mm(10.0, 10.0, 1.0)), com.hayoung.coffeebench.core.Vec2(50.0, 50.0))
+            state.selectAll()
+        }
+        waitForIdle()
+        onAllNodesWithText("묶기").onFirst().performClick()
+        waitForIdle()
+        assertEquals(1, state.layout.groups.size)
+        assertTrue(state.layout.parts.all { it.group == state.layout.groups.single().id })
+    }
+
+    @Test
+    fun ledStripAsksCountThenPlaces() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        // 60/m 스트립 행의 「추가」: 검색으로 좁힌 뒤 누른다.
+        onNode(hasSetTextAction() and hasText("검색", substring = true)).performTextReplacement("60/m")
+        waitForIdle()
+        onAllNodesWithText("추가").onFirst().performClick()
+        waitForIdle()
+        val count = onNode(hasSetTextAction() and hasText("LED 개수", substring = true))
+        count.performTextReplacement("30")
+        onNodeWithText("놓기").performClick()
+        waitForIdle()
+        val p = state.layout.parts.single()
+        assertEquals(Length.mm(500.1), p.size.w)
+        assertTrue(p.name.endsWith("30개"))
+    }
+}

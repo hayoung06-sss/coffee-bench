@@ -50,6 +50,8 @@ class ProjectXmlTest {
         assertTrue("rotation=\"12.50\"" in text, text)
         assertTrue("weight=\"7.05\"" in text, text)
         assertTrue("<tag>보드</tag>" in text, text)
+        assertTrue(text.startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"") || text.startsWith("<?xml version='1.0' encoding='UTF-8'"), text.take(80))
+        assertTrue("\n  <part" in text, "2칸 들여쓰기: " + text.take(200))
     }
 
     @Test

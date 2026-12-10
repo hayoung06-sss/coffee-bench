@@ -28,7 +28,7 @@ data class DisplayInfo(val key: String, val label: String, val fallbackPxPerMm: 
 }
 
 /** 모니터별 보정값을 사용자 설정 폴더의 properties 파일에 저장한다. */
-class CalibrationStore(private val file: File = defaultFile()) {
+class CalibrationStore(private val file: File = AppDirs.calibration) {
     private val props = Properties().apply {
         if (file.isFile) file.inputStream().use { load(it) }
     }
@@ -42,11 +42,4 @@ class CalibrationStore(private val file: File = defaultFile()) {
         file.outputStream().use { props.store(it, "CoffeeBench screen calibration (px per mm)") }
     }
 
-    companion object {
-        fun defaultFile(): File {
-            val base = System.getenv("APPDATA")?.let(::File)
-                ?: File(System.getProperty("user.home"), ".config")
-            return File(base, "CoffeeBench/calibration.properties")
-        }
-    }
 }
