@@ -67,6 +67,33 @@ fun convexPolygonsOverlap(a: List<Vec2>, b: List<Vec2>, epsilonMm: Double = 1e-6
     return true
 }
 
+/**
+ * 볼록 다각형 두 개가 닿거나 겹치는지 판정한다. 맞닿기만 해도 true(포함 판정).
+ * 점이나 선분으로 줄어든 다각형(넓이 0의 사각형 선택 영역)도 다룬다.
+ */
+fun convexPolygonsTouch(a: List<Vec2>, b: List<Vec2>, epsilonMm: Double = 1e-9): Boolean {
+    for (poly in listOf(a, b)) {
+        for (i in poly.indices) {
+            val p = poly[i]
+            val q = poly[(i + 1) % poly.size]
+            val edge = q - p
+            val len = sqrt(edge dot edge)
+            if (len == 0.0) continue
+            val axis = Vec2(-edge.y / len, edge.x / len)
+            val (aMin, aMax) = project(a, axis)
+            val (bMin, bMax) = project(b, axis)
+            if (aMax < bMin - epsilonMm || bMax < aMin - epsilonMm) return false
+        }
+    }
+    // 두 다각형이 모두 넓이가 0이면 위 축이 부족할 수 있으므로 x·y 축도 확인한다.
+    for (axis in listOf(Vec2(1.0, 0.0), Vec2(0.0, 1.0))) {
+        val (aMin, aMax) = project(a, axis)
+        val (bMin, bMax) = project(b, axis)
+        if (aMax < bMin - epsilonMm || bMax < aMin - epsilonMm) return false
+    }
+    return true
+}
+
 private fun project(poly: List<Vec2>, axis: Vec2): Pair<Double, Double> {
     var lo = Double.POSITIVE_INFINITY
     var hi = Double.NEGATIVE_INFINITY

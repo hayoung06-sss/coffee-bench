@@ -1,6 +1,8 @@
 package com.hayoung.coffeebench.render2d
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -85,14 +89,11 @@ fun LibraryPanel(
         }
         // 태그가 많으면 접어 둔다.
         val allTags = library.allTags
-        Box(Modifier.fillMaxWidth().heightIn(max = if (tagsExpanded) 400.dp else 50.dp).verticalScroll(rememberScrollState())) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 접었을 때는 태그 한 줄만 보인다.
+        Box(Modifier.fillMaxWidth().heightIn(max = if (tagsExpanded) 400.dp else TagChipHeight).verticalScroll(rememberScrollState())) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 allTags.forEach { t ->
-                    FilterChip(
-                        selected = t in tags,
-                        onClick = { tags = if (t in tags) tags - t else tags + t },
-                        label = { Text(t, style = MaterialTheme.typography.labelSmall) },
-                    )
+                    TagChip(t, selected = t in tags, onClick = { tags = if (t in tags) tags - t else tags + t })
                 }
             }
         }
@@ -106,6 +107,32 @@ fun LibraryPanel(
             items(results, key = { it.id }) { item -> LibraryRow(item, onAdd, onDelete, drag) }
         }
         Text("항목을 작업대로 끌어다 놓거나 「추가」를 누르세요.", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private val TagChipHeight = 26.dp
+private val TagChipShape = RoundedCornerShape(8.dp)
+
+/** 태그 켜기/끄기 칩. 배경·테두리·호버 표시를 칩 전체에 한 번만 그린다. */
+@Composable
+private fun TagChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .height(TagChipHeight)
+            .clip(TagChipShape)
+            .background(if (selected) colors.secondaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) colors.secondary else colors.outlineVariant, TagChipShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

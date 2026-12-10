@@ -159,6 +159,9 @@ class BenchState(initial: Layout = Layout()) {
         edit(layout.rotate(selection, pivot, delta))
     }
 
+    /** 지금 선택을 새 묶음으로 묶을 수 있는지(이미 묶음 하나와 같은 선택이면 불가). */
+    val canGroup: Boolean get() = layout.groupParts(selection, "") != null
+
     fun groupSelected(): GroupId? {
         val (l, g) = layout.groupParts(selection, "묶음 ${layout.groups.size + 1}") ?: return null
         edit(l)

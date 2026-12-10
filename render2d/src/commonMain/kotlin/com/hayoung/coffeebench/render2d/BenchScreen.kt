@@ -314,7 +314,7 @@ private fun Toolbar(
         TextButton(onClick = state::redo, enabled = state.history.canRedo) { Text("다시 실행") }
         TextButton(onClick = state::duplicateSelected, enabled = has) { Text("복제") }
         TextButton(onClick = { state.rotateSelected(Angle.deg(90)) }, enabled = has) { Text("90° 회전") }
-        TextButton(onClick = { state.groupSelected() }, enabled = state.selection.size > 1) { Text("묶기") }
+        TextButton(onClick = { state.groupSelected() }, enabled = state.canGroup) { Text("묶기") }
         TextButton(onClick = state::ungroupSelected, enabled = state.selectedParts().any { it.group != null }) { Text("묶음 풀기") }
         TextButton(onClick = state::deleteSelected, enabled = has) { Text("삭제") }
         Spacer(Modifier.weight(1f))

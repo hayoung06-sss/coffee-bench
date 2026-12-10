@@ -163,7 +163,7 @@ private fun MultiSelection(state: BenchState) {
     }
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { state.groupSelected() }) { Text("묶기") }
+        TextButton(onClick = { state.groupSelected() }, enabled = state.canGroup) { Text("묶기") }
         TextButton(onClick = state::ungroupSelected, enabled = roots.isNotEmpty()) { Text("묶음 풀기") }
         TextButton(onClick = { state.setHidden(state.selection, true) }) { Text("숨기기") }
         TextButton(onClick = { state.setHidden(state.selection, false) }) { Text("보이기") }

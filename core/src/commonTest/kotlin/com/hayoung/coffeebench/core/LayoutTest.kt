@@ -40,6 +40,18 @@ class LayoutGroupTest {
     }
 
     @Test
+    fun groupingAnAlreadyGroupedSelectionAgainDoesNothing() {
+        val (l1, g) = four().groupParts(setOf(p1, p2), "g")!!
+        assertNull(l1.groupParts(setOf(p1, p2), "g2"))
+        // 묶음 안에 묶음이 하나만 있는 경우도 다시 감싸지 않는다.
+        val (l2, outer) = l1.groupParts(setOf(p1, p2, p3), "밖")!!
+        val l3 = l2.ungroup(outer)
+        assertEquals(1, l3.groups.size)
+        assertNull(l3.groupParts(setOf(p1, p2), "다시"))
+        assertEquals(g, l3.part(p1)!!.group)
+    }
+
+    @Test
     fun ungroupMovesChildrenUp() {
         val (l1, inner) = four().groupParts(setOf(p1, p2), "안")!!
         val (l2, outer) = l1.groupParts(setOf(p1, p2, p3), "밖")!!
@@ -163,5 +175,42 @@ class LibraryTest {
     fun builtInItemsCannotBeRemoved() {
         assertEquals(3, lib.remove("a").items.size)
         assertEquals(2, lib.remove("c").items.size)
+    }
+}
+
+class MarqueeTouchTest {
+    private fun layoutWith(vararg parts: Triple<Point, Size3, Angle>): Layout {
+        var l = Layout()
+        parts.forEachIndexed { i, (c, s, a) -> l = l.add(PartSpec("p$i", s), c, a).first }
+        return l
+    }
+
+    @Test
+    fun rotatedPartTouchedOnlyByMarqueeCornerIsSelected() {
+        // 45° 돌린 10x10 정사각형: 오른쪽 꼭짓점이 (7.07, 0)
+        val l = layoutWith(Triple(Point.mm(0.0, 0.0), Size3.mm(10.0, 10.0, 1.0), Angle.deg(45)))
+        assertEquals(listOf(PartId(1)), l.visibleTouching(Bounds(7.0, -1.0, 20.0, 1.0)).map { it.id })
+    }
+
+    @Test
+    fun partOutsideIsNotSelected() {
+        val l = layoutWith(Triple(Point.mm(0.0, 0.0), Size3.mm(10.0, 10.0, 1.0), Angle.ZERO))
+        assertTrue(l.visibleTouching(Bounds(5.01, 5.01, 20.0, 20.0)).isEmpty())
+        // 변에 맞닿기만 해도 닿은 것으로 본다.
+        assertEquals(1, l.visibleTouching(Bounds(5.0, -1.0, 20.0, 1.0)).size)
+    }
+
+    @Test
+    fun boundingBoxOverlapButShapeMissIsNotSelected() {
+        // 45° 정사각형의 경계 상자(±7.07) 모서리 근처는 실제로 비어 있다.
+        val l = layoutWith(Triple(Point.mm(0.0, 0.0), Size3.mm(10.0, 10.0, 1.0), Angle.deg(45)))
+        assertTrue(l.visibleTouching(Bounds(5.5, 5.5, 7.0, 7.0)).isEmpty())
+    }
+
+    @Test
+    fun hiddenPartsAreNotTouched() {
+        val l = layoutWith(Triple(Point.mm(0.0, 0.0), Size3.mm(10.0, 10.0, 1.0), Angle.ZERO))
+            .update(PartId(1)) { it.copy(hidden = true) }
+        assertTrue(l.visibleTouching(Bounds(-1.0, -1.0, 1.0, 1.0)).isEmpty())
     }
 }

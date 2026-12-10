@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -72,9 +73,9 @@ private fun BenchState.rotationHandle(): Pair<Offset, Offset>? {
  * - 클릭: 부품 선택(묶음이면 가장 바깥 묶음 전체), Ctrl+클릭: 묶음 무시하고 그 부품만, Shift+클릭: 선택에 더하기/빼기
  * - 부품 드래그: 선택 전체 이동(격자 스냅, Alt로 끄기)
  * - 회전 핸들 드래그: 회전(15° 스냅, Alt로 끄기)
- * - 빈 곳 드래그: 사각형 선택(Shift로 더하기)
- * - 가운데·오른쪽 버튼 드래그, Space+드래그, 휠·터치패드 스크롤: 화면 이동 (Shift+휠: 가로)
- * - Ctrl+휠, 터치패드 핀치: 확대·축소
+ * - 빈 곳 드래그: 사각형 선택(사각형에 닿은 부품, 묶음은 전체. Shift로 더하기)
+ * - 가운데·오른쪽 버튼 드래그, Space+드래그: 화면 이동
+ * - 휠, 터치패드 핀치: 커서 위치 기준 확대·축소
  */
 @Composable
 fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifier = Modifier) {
@@ -94,6 +95,8 @@ fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifie
 
     Canvas(
         modifier
+            // 캔버스 밖(패널·툴바)으로 그리지 않는다.
+            .clipToBounds()
             .onSizeChanged { state.viewSize = Size(it.width.toFloat(), it.height.toFloat()) }
             .onGloballyPositioned { state.canvasOrigin = it.boundsInWindow().topLeft }
             .pointerInput(state) { handlePointer(state, onFocusRequest) },
@@ -250,15 +253,9 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
                 }
 
                 PointerEventType.Scroll -> {
-                    val d = change.scrollDelta
-                    if (mods.isCtrlPressed) {
-                        if (d.y != 0f) state.zoomBy(1.15.pow(-d.y.toDouble()), pos)
-                    } else {
-                        // Shift+세로 휠은 가로 이동으로 바꾼다.
-                        val dx = if (mods.isShiftPressed && d.x == 0f) d.y else d.x
-                        val dy = if (mods.isShiftPressed && d.x == 0f) 0f else d.y
-                        state.pan -= Offset(dx, dy) * SCROLL_PAN_PX
-                    }
+                    // 휠(Ctrl+휠, 터치패드 핀치 포함)은 커서 위치 기준 확대·축소.
+                    val dy = change.scrollDelta.y
+                    if (dy != 0f) state.zoomBy(1.15.pow(-dy.toDouble()), pos)
                     change.consume()
                 }
 
@@ -267,9 +264,6 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
         }
     }
 }
-
-/** 휠 한 칸에 화면이 움직이는 거리(px). */
-private const val SCROLL_PAN_PX = 48f
 
 private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: Boolean): Gesture {
     val world = state.toWorld(pos)
@@ -332,10 +326,9 @@ private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, fr
             val a = state.toWorld(gesture.start)
             val b = state.toWorld(pos)
             val area = Bounds(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
-            val inside = state.layout.visibleInside(area).map { it.id }.toSet()
-            // 묶음은 통째로 들어올 때만 선택한다.
-            val units = state.layout.parts(inside).map { state.layout.selectionFor(it) }.filter { inside.containsAll(it) }
-            state.selection = gesture.base + units.flatten()
+            // 사각형에 닿은 부품을 고른다. 묶음에 속한 부품이면 가장 바깥 묶음 전체.
+            val touched = state.layout.visibleTouching(area).flatMap { state.layout.selectionFor(it) }
+            state.selection = gesture.base + touched
         }
     }
 }

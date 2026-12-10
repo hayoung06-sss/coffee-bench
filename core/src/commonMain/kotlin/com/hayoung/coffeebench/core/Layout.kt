@@ -80,6 +80,8 @@ data class Layout(
             }
             if (top != null) movedGroups += top else movedParts += p.id
         }
+        // 묶을 항목이 하나뿐이면(이미 묶음 하나와 정확히 같은 선택) 같은 묶음을 겹겹이 만들지 않는다.
+        if (movedGroups.size + movedParts.size < 2) return null
         val parentsOfItems = movedGroups.map { group(it)?.parent } + movedParts.map { part(it)?.group }
         val commonParent = parentsOfItems.distinct().singleOrNull()
         return copy(
@@ -202,8 +204,11 @@ data class Layout(
     /** [p]를 덮는 가장 위의 보이는 부품. */
     fun topmostAt(p: Vec2): Part? = parts.lastOrNull { isVisible(it) && it.contains(p) }
 
-    /** 경계 상자가 [area] 안에 완전히 들어오는 보이는 부품들. */
-    fun visibleInside(area: Bounds): List<Part> = parts.filter { p ->
-        isVisible(p) && p.bounds().let { it.minX >= area.minX && it.maxX <= area.maxX && it.minY >= area.minY && it.maxY <= area.maxY }
+    /**
+     * [area]에 닿는 보이는 부품들. 회전을 반영한 실제 모양으로 판정하고, 변이나 꼭짓점이 맞닿기만 해도 닿은 것으로 본다.
+     */
+    fun visibleTouching(area: Bounds): List<Part> {
+        val rect = listOf(Vec2(area.minX, area.minY), Vec2(area.maxX, area.minY), Vec2(area.maxX, area.maxY), Vec2(area.minX, area.maxY))
+        return parts.filter { p -> isVisible(p) && convexPolygonsTouch(p.footprint(), rect) }
     }
 }
