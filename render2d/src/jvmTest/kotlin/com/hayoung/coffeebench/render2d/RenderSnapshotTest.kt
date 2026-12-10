@@ -125,4 +125,40 @@ class RenderSnapshotTest {
             ImageIO.write(onAllNodes(isRoot())[1].captureToImage().toAwtImage(), "png", File(out, "context_menu.png"))
         }
     }
+
+    @Test
+    fun wiringAndChecks() {
+        val out = dir ?: return
+        runDesktopComposeUiTest(width = BenchScreenSize.MIN_WIDTH_DP, height = 800) {
+            val state = BenchState()
+            setContent {
+                BenchScreen(
+                    state = state, library = Library(DefaultLibrary.items), onLibraryChange = {},
+                    calibration = Calibration(8.0), fallbackPxPerMm = 8.0, displayName = "테스트", onCalibrationChange = {},
+                )
+            }
+            waitForIdle()
+            runOnIdle {
+                fun item(id: String) = DefaultLibrary.items.first { it.id == "builtin:$id" }
+                val c = state.viewCenterWorld
+                state.place(item("breadboard-170").spec, com.hayoung.coffeebench.core.Vec2(c.x - 10, c.y))
+                val bb = state.selection.single()
+                state.place(item("holder-aa-2").spec, com.hayoung.coffeebench.core.Vec2(c.x - 10, c.y - 40))
+                val bat = state.selection.single()
+                state.place(item("led-5mm").instantiate(com.hayoung.coffeebench.core.ParamValues(mapOf("color" to "red"))), com.hayoung.coffeebench.core.Vec2(c.x + 40, c.y))
+                val led = state.selection.single()
+                var l = state.layout
+                l = l.connect(com.hayoung.coffeebench.core.PinRef(bat, "+"), com.hayoung.coffeebench.core.PinRef(led, "A"), com.hayoung.coffeebench.core.Medium.Wire(24), com.hayoung.coffeebench.core.Joint.Solder,
+                    listOf(com.hayoung.coffeebench.core.Point.mm(c.x + 40, c.y - 40)))!!.first
+                l = l.connect(com.hayoung.coffeebench.core.PinRef(led, "K"), com.hayoung.coffeebench.core.PinRef(bat, "-"), com.hayoung.coffeebench.core.Medium.Dupont(200, "mm"))!!.first
+                l = l.connect(com.hayoung.coffeebench.core.PinRef(bat, "-"), com.hayoung.coffeebench.core.PinRef(bb, "a1"), com.hayoung.coffeebench.core.Medium.SolidJumper)!!.first
+                state.edit(l)
+                state.selection = emptySet()
+                state.selectConnection(l.connections.first().id)
+            }
+            onNodeWithText("검사", substring = true).performClick()
+            waitForIdle()
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "wiring.png"))
+        }
+    }
 }

@@ -15,7 +15,7 @@ import com.hayoung.coffeebench.core.PartSpec
 
 /**
  * 부품 우클릭 메뉴. [BenchState.contextMenuAt] 위치(캔버스 기준 px)에 연다.
- * 뒤쪽 세 항목은 앞으로 생길 기능의 자리로, 아직 비활성이다.
+ * 「접착 지정」·「붙은 부품 보기」는 4단계 기능의 자리로, 아직 비활성이다.
  */
 @Composable
 fun PartContextMenu(state: BenchState, onSaveToLibrary: (PartSpec) -> Unit) {
@@ -34,7 +34,7 @@ fun PartContextMenu(state: BenchState, onSaveToLibrary: (PartSpec) -> Unit) {
             MenuItem("맨 앞으로", null) { state.bringSelectionToFront(); close() }
             MenuItem("라이브러리에 저장", null, enabled = single != null) { single?.let { onSaveToLibrary(it.spec) }; close() }
             HorizontalDivider()
-            MenuItem("연결 시작 (3단계)", null, enabled = false) {}
+            MenuItem("연결 시작", "W") { state.switchTool(Tool.Connect); close() }
             MenuItem("접착 지정 (4단계)", null, enabled = false) {}
             MenuItem("붙은 부품 보기 (4단계)", null, enabled = false) {}
         }

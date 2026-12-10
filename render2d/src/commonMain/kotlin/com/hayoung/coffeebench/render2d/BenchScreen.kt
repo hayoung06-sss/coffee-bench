@@ -109,11 +109,11 @@ fun BenchScreen(
 }
 
 /**
- * 작업대 화면의 최소 크기(dp). 이보다 좁으면 도구 모음이 잘린다(1100dp에서 여유 없이 들어감).
+ * 작업대 화면의 최소 크기(dp). 이보다 좁으면 도구 모음이 잘린다(연결 버튼 추가 후 측정).
  * 데스크톱 창의 최소 크기로 쓴다.
  */
 object BenchScreenSize {
-    const val MIN_WIDTH_DP = 1200
+    const val MIN_WIDTH_DP = 1300
     const val MIN_HEIGHT_DP = 760
 }
 
@@ -191,10 +191,11 @@ private fun Workbench(
             HorizontalDivider()
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (leftOpen) {
-                    Column(Modifier.width(290.dp).fillMaxHeight()) {
+                    Column(Modifier.width(330.dp).fillMaxHeight()) {
                         SecondaryTabRow(selectedTabIndex = leftTab) {
                             Tab(leftTab == 0, { leftTab = 0 }, text = { Text("라이브러리") })
                             Tab(leftTab == 1, { leftTab = 1 }, text = { Text("배치 목록") })
+                            Tab(leftTab == 2, { leftTab = 2 }, text = { CheckTabLabel(state) })
                         }
                         if (leftTab == 0) {
                             LibraryPanel(
@@ -204,8 +205,10 @@ private fun Workbench(
                                 drag = drag,
                                 modifier = Modifier.weight(1f),
                             )
-                        } else {
+                        } else if (leftTab == 1) {
                             OutlinePanel(state, Modifier.weight(1f))
+                        } else {
+                            ChecksPanel(state, Modifier.weight(1f))
                         }
                     }
                     VerticalDivider()
@@ -285,6 +288,15 @@ private fun Workbench(
 }
 
 private fun handleKey(state: BenchState, e: KeyEvent): Boolean {
+    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && state.tool == Tool.Connect) {
+        // 그리던 선이 있으면 그것만 취소, 없으면 연결 도구를 끈다.
+        if (state.draft != null) state.draft = null else state.switchTool(Tool.Select)
+        return true
+    }
+    if (e.type == KeyEventType.KeyDown && !e.isCtrlPressed && e.key == Key.W) {
+        state.switchTool(if (state.tool == Tool.Connect) Tool.Select else Tool.Connect)
+        return true
+    }
     if (e.key == Key.Spacebar) {
         state.spaceHeld = e.type == KeyEventType.KeyDown
         return true
@@ -301,7 +313,11 @@ private fun handleKey(state: BenchState, e: KeyEvent): Boolean {
         e.isCtrlPressed && e.key == Key.G -> state.groupSelected()
         !e.isCtrlPressed && e.key == Key.H -> state.setHidden(state.selection, true)
         !e.isCtrlPressed && e.key == Key.R -> state.rotateSelected(Angle.deg(if (e.isShiftPressed) -90 else 90))
-        e.key == Key.Escape -> state.selection = emptySet()
+        e.key == Key.Escape -> {
+            state.selection = emptySet()
+            state.selectedConnection = null
+            state.focusedIssue = null
+        }
         else -> return false
     }
     return true
@@ -326,6 +342,13 @@ private fun Toolbar(
     ) {
         TextButton(onClick = onToggleLeft) { Text(if (leftOpen) "◧ 패널 닫기" else "◧ 패널") }
         TextButton(onClick = onAddBox) { Text("상자 추가") }
+        val connecting = state.tool == Tool.Connect
+        TextButton(
+            onClick = { state.switchTool(if (connecting) Tool.Select else Tool.Connect) },
+            colors = if (connecting) androidx.compose.material3.ButtonDefaults.textButtonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ) else androidx.compose.material3.ButtonDefaults.textButtonColors(),
+        ) { Text(if (connecting) "연결 중 (Esc)" else "연결 (W)") }
         Spacer(Modifier.width(8.dp))
         if (showUndoRedo) {
             TextButton(onClick = state::undo, enabled = state.history.canUndo) { Text("실행 취소") }
@@ -366,6 +389,15 @@ private fun StatusBar(state: BenchState, calibration: Calibration?, displayName:
         if (state.selection.isNotEmpty()) Text("선택 ${state.selection.size}", style = style)
         if (overlapCount > 0) {
             Text("겹침 $overlapCount", style = style, color = OverlapRed, fontWeight = FontWeight.Bold)
+        }
+        val a = state.analysis
+        if (a.errorCount > 0) Text("오류 ${a.errorCount}", style = style, color = OverlapRed, fontWeight = FontWeight.Bold)
+        if (a.warningCount > 0) Text("경고 ${a.warningCount}", style = style, color = WarningOrange, fontWeight = FontWeight.Bold)
+        if (state.tool == Tool.Connect) {
+            Text(
+                if (state.draft == null) "연결: 시작 핀을 클릭하세요" else "연결: 끝 핀을 클릭(빈 곳 클릭은 꺾임점, 우클릭·Esc는 취소)",
+                style = style, color = MaterialTheme.colorScheme.primary,
+            )
         }
         notice?.let { Text(it, style = style, color = MaterialTheme.colorScheme.primary) }
         Spacer(Modifier.weight(1f))
@@ -422,4 +454,15 @@ internal fun fmt(mm: Double): String = Length.mm(mm).toString().removeSuffix("mm
 internal fun fmt3(v: Double): String {
     val r = (v * 1000).roundToInt()
     return "${r / 1000}.${(r % 1000).toString().padStart(3, '0')}"
+}
+
+@Composable
+private fun CheckTabLabel(state: BenchState) {
+    val a = state.analysis
+    val color = when {
+        a.errorCount > 0 -> OverlapRed
+        a.warningCount > 0 -> WarningOrange
+        else -> androidx.compose.ui.graphics.Color.Unspecified
+    }
+    Text(if (a.issues.isEmpty()) "검사" else "검사 ${a.issues.size}", color = color)
 }

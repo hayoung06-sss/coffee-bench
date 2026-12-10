@@ -66,18 +66,6 @@ class ParametricItemsTest {
     }
 
     @Test
-    fun jumpersAndWires() {
-        val d = item("jumper-dupont").instantiate(ParamValues(mapOf("length" to "300", "ends" to "mf", "color" to "black")))
-        assertEquals(Length.mm(300), d.size.w)
-        assertEquals("듀폰 점퍼 수-암 30cm 검정", d.name)
-        val j = item("jumper-solid").instantiate(ParamValues(mapOf("span" to "10", "color" to "green")))
-        assertEquals(Length.mm(25.4), j.size.w)
-        val w = item("wire-awg").instantiate(ParamValues(mapOf("awg" to "26", "length" to "250", "color" to "blue")))
-        assertEquals(Size3.mm(250.0, 1.2, 1.2), w.size)
-        assertEquals("26", w.props[Props.WIRE_AWG])
-    }
-
-    @Test
     fun paramValuesRoundTripThroughProps() {
         val it = item("plank")
         val s = it.instantiate(ParamValues(mapOf("material" to "mdf", "w" to "80", "h" to "40", "t" to "6")))

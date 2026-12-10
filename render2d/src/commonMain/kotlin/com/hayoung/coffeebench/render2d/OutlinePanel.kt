@@ -194,7 +194,7 @@ private fun VisibilityToggle(visible: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RenameDialog(current: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun RenameDialog(current: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,

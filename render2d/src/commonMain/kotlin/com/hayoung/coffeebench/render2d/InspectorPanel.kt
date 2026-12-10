@@ -61,7 +61,9 @@ fun InspectorPanel(state: BenchState, library: Library, onSaveToLibrary: (PartSp
     ) {
         Text("인스펙터", style = MaterialTheme.typography.titleSmall)
         val single = state.singleSelected()
+        val conn = state.selectedConnection?.let(state.layout::connection)
         when {
+            conn != null -> ConnectionInspector(state, conn)
             single != null -> SinglePart(state, single, library, onSaveToLibrary)
             state.selection.isNotEmpty() -> MultiSelection(state)
             else -> Text("부품을 선택하세요.", style = MaterialTheme.typography.bodySmall)
@@ -143,6 +145,7 @@ private fun SinglePart(state: BenchState, p: Part, library: Library, onSaveToLib
         val path = (listOf(g) + state.layout.ancestorsOf(g)).reversed().mapNotNull { state.layout.group(it)?.name }
         Text("묶음: ${path.joinToString(" › ")}", style = MaterialTheme.typography.bodySmall)
     }
+    PartElectricalSection(state, p)
     HorizontalDivider()
     OutlinedButton(onClick = { onSaveToLibrary(p.spec) }) { Text("라이브러리에 저장") }
 }

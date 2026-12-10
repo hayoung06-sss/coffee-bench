@@ -1,11 +1,23 @@
 package com.hayoung.coffeebench.render2d
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import com.hayoung.coffeebench.core.Analysis
 import com.hayoung.coffeebench.core.Angle
+import com.hayoung.coffeebench.core.ConnId
+import com.hayoung.coffeebench.core.Connection
+import com.hayoung.coffeebench.core.Issue
+import com.hayoung.coffeebench.core.Joint
+import com.hayoung.coffeebench.core.Medium
+import com.hayoung.coffeebench.core.PinRef
+import com.hayoung.coffeebench.core.Props
+import com.hayoung.coffeebench.core.Rgb
+import com.hayoung.coffeebench.core.pathOf
+import com.hayoung.coffeebench.core.pinPosition
 import com.hayoung.coffeebench.core.Bounds
 import com.hayoung.coffeebench.core.GroupId
 import com.hayoung.coffeebench.core.History
@@ -17,6 +29,12 @@ import com.hayoung.coffeebench.core.PartSpec
 import com.hayoung.coffeebench.core.Point
 import com.hayoung.coffeebench.core.SetId
 import com.hayoung.coffeebench.core.Vec2
+
+/** 작업대 도구. */
+enum class Tool { Select, Connect }
+
+/** 연결 도구로 그리는 중인 연결: 시작 핀과 지금까지 찍은 꺾임점. */
+data class ConnectDraft(val from: PinRef, val waypoints: List<Point>)
 
 /** 스냅 간격 선택지. */
 val SnapSteps: List<Length> = listOf(Length.mm(0.1), Length.mm(0.5), Length.mm(1), Length.mm(2.54))
@@ -49,6 +67,25 @@ class BenchState(initial: Layout = Layout()) {
     var canvasOrigin by mutableStateOf(Offset.Zero)
     /** Space를 누르고 있으면 왼쪽 드래그가 화면 이동이 된다. */
     var spaceHeld by mutableStateOf(false)
+    // --- 3단계: 연결 ---
+
+    var tool by mutableStateOf(Tool.Select)
+        private set
+    var draft by mutableStateOf<ConnectDraft?>(null)
+    /** 선택한 연결(부품 선택과 함께 쓰지 않는다). */
+    var selectedConnection by mutableStateOf<ConnId?>(null)
+    /** 마우스가 올라간 핀. 핀 이름과 넷을 강조한다. */
+    var hoverPin by mutableStateOf<PinRef?>(null)
+    /** 검사 탭에서 고른 문제. 작업대에서 강조한다. */
+    var focusedIssue by mutableStateOf<Issue?>(null)
+    /** 새 연결의 종류: 마지막으로 쓴 것을 이어 쓴다. */
+    var lastMedium: Medium by mutableStateOf(Medium.Dupont(200, "mm"))
+    var lastJoint: Joint by mutableStateOf(Joint.Plug)
+    var lastColor by mutableStateOf(Rgb(0xD32F2F))
+
+    /** 넷·검사 결과. 배치가 바뀔 때만 다시 계산한다. */
+    val analysis: Analysis by derivedStateOf { Analysis(layout) }
+
     /** 우클릭 메뉴를 연 캔버스 안 위치(px). 닫혀 있으면 null. */
     var contextMenuAt by mutableStateOf<Offset?>(null)
     /** 사각형 선택 중인 화면 영역. */
@@ -118,6 +155,7 @@ class BenchState(initial: Layout = Layout()) {
     private fun dropStaleSelection() {
         val alive = selection.filter { layout.part(it) != null }.toSet()
         if (alive != selection) selection = alive
+        if (selectedConnection != null && layout.connection(selectedConnection!!) == null) selectedConnection = null
     }
 
     // --- 선택 ---
@@ -142,6 +180,7 @@ class BenchState(initial: Layout = Layout()) {
     }
 
     fun deleteSelected() {
+        if (selectedConnection != null) return deleteSelectedConnection()
         if (selection.isEmpty()) return
         edit(layout.remove(selection))
         selection = emptySet()
@@ -181,6 +220,80 @@ class BenchState(initial: Layout = Layout()) {
         if (selection.isNotEmpty()) edit(layout.bringToFront(selection))
     }
 
+    // --- 연결 ---
+
+    /** 화면 위치에서 가장 가까운 핀(반지름 [PIN_HIT_PX] 안). 부품 핀을 브레드보드 구멍보다 먼저 고른다. */
+    fun pinAt(screen: Offset): PinRef? {
+        val world = toWorld(screen)
+        val limit = PIN_HIT_PX / scale
+        var best: Triple<PinRef, Double, Boolean>? = null
+        for (p in layout.parts) {
+            if (!layout.isVisible(p)) continue
+            val hole = p.spec.electrical.acceptsInserts
+            for (pin in p.spec.electrical.pins) {
+                val d = Analysis.dist(world, p.pinPosition(pin))
+                if (d > limit) continue
+                val b = best
+                val better = b == null || (b.third && !hole) || (b.third == hole && d < b.second)
+                if (better) best = Triple(PinRef(p.id, pin.id), d, hole)
+            }
+        }
+        return best?.first
+    }
+
+    /** 화면 위치에 걸치는 연결(선 굵기와 [CONN_HIT_PX] 중 큰 쪽 안). */
+    fun connectionAt(screen: Offset): ConnId? {
+        val world = toWorld(screen)
+        return layout.connections.lastOrNull { c ->
+            val path = layout.pathOf(c) ?: return@lastOrNull false
+            val tol = maxOf(c.medium.widthMm / 2, CONN_HIT_PX / scale)
+            path.zipWithNext().any { (a, b) -> Analysis.distToSegment(world, a, b) <= tol }
+        }?.id
+    }
+
+    fun selectConnection(id: ConnId?) {
+        selectedConnection = id
+        if (id != null) selection = emptySet()
+    }
+
+    fun switchTool(t: Tool) {
+        tool = t
+        draft = null
+    }
+
+    /** 연결 도구: 첫 핀이면 시작, 두 번째 핀이면 연결을 만든다. */
+    fun clickPinInConnectTool(pin: PinRef) {
+        val d = draft
+        if (d == null) {
+            draft = ConnectDraft(pin, emptyList())
+            return
+        }
+        val made = layout.connect(d.from, pin, lastMedium, lastJoint, d.waypoints, lastColor)
+        draft = null
+        if (made != null) {
+            edit(made.first)
+            selectConnection(made.second)
+        }
+    }
+
+    fun addDraftWaypoint(world: Vec2, free: Boolean) {
+        val d = draft ?: return
+        var p = Point.mm(world.x, world.y)
+        if (!free) p = Point(p.x.snap(snapStep), p.y.snap(snapStep))
+        draft = d.copy(waypoints = d.waypoints + p)
+    }
+
+    fun deleteSelectedConnection() {
+        val id = selectedConnection ?: return
+        edit(layout.removeConnections(setOf(id)))
+        selectedConnection = null
+    }
+
+    fun updateConnection(id: ConnId, transform: (Connection) -> Connection) = edit(layout.updateConnection(id, transform))
+
+    fun setPartState(id: PartId, state: String) =
+        updatePart(id) { it.copy(spec = it.spec.copy(props = it.spec.props + (Props.STATE to state))) }
+
     fun setHidden(ids: Set<PartId>, hidden: Boolean) = edit(layout.updateParts(ids) { it.copy(hidden = hidden) })
 
     fun updatePart(id: PartId, transform: (Part) -> Part) = edit(layout.update(id, transform))
@@ -198,5 +311,11 @@ class BenchState(initial: Layout = Layout()) {
         /** 회전 핸들이 위쪽 변에서 떨어진 거리(px). */
         const val HANDLE_GAP_PX = 28f
         const val HANDLE_RADIUS_PX = 7f
+        /** 핀을 클릭으로 잡는 반지름(px). */
+        const val PIN_HIT_PX = 7.0
+        /** 연결선을 클릭으로 잡는 최소 거리(px). */
+        const val CONN_HIT_PX = 5.0
+        /** 꺾임점 손잡이 반지름(px). */
+        const val WAYPOINT_RADIUS_PX = 5f
     }
 }

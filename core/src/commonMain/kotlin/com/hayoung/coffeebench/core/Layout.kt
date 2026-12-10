@@ -202,7 +202,14 @@ data class Layout(
 
     fun translate(ids: Set<PartId>, d: Point) = updateParts(ids) { it.translate(d) }.translateConnectionsOf(ids, d)
 
-    fun rotate(ids: Set<PartId>, pivot: Vec2, delta: Angle) = updateParts(ids) { it.rotateAround(pivot, delta) }
+    /** 선택 부품을 돌린다. 양 끝이 모두 선택에 든 연결의 꺾임점도 같이 돈다. */
+    fun rotate(ids: Set<PartId>, pivot: Vec2, delta: Angle) = updateParts(ids) { it.rotateAround(pivot, delta) }.copy(
+        connections = connections.map { c ->
+            if (c.from.part in ids && c.to.part in ids) {
+                c.copy(waypoints = c.waypoints.map { w -> (pivot + (w.vec - pivot).rotated(delta)).let { Point.mm(it.x, it.y) } })
+            } else c
+        },
+    )
 
     /** 선택 부품들을 맨 위(그리기 순서 끝)로 올린다. */
     fun bringToFront(ids: Set<PartId>) = copy(parts = parts.filterNot { it.id in ids } + parts.filter { it.id in ids })

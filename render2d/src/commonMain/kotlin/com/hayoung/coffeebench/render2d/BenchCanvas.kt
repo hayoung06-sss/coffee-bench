@@ -30,8 +30,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import com.hayoung.coffeebench.core.Angle
 import com.hayoung.coffeebench.core.Bounds
+import com.hayoung.coffeebench.core.ConnId
+import com.hayoung.coffeebench.core.Layout
 import com.hayoung.coffeebench.core.Part
 import com.hayoung.coffeebench.core.PartId
+import com.hayoung.coffeebench.core.pathOf
 import com.hayoung.coffeebench.core.Point
 import com.hayoung.coffeebench.core.Vec2
 import com.hayoung.coffeebench.core.snapOffset
@@ -49,9 +52,13 @@ private sealed interface Gesture {
      * 이동 대신 우클릭 메뉴를 연다.
      */
     data class Pan(val startPointer: Offset, val startPan: Offset, val contextClick: Boolean = false) : Gesture
-    /** 선택 부품들을 옮기는 중. [parts]는 시작 시점의 모습. */
-    data class Move(val parts: List<Part>, val startWorld: Vec2, val startBounds: Bounds) : Gesture
-    data class Rotate(val parts: List<Part>, val pivot: Vec2, val startPointerAngle: Double) : Gesture
+    /** 선택 부품들을 옮기는 중. [start]는 시작 시점 배치(꺾임점도 함께 옮긴다). */
+    data class Move(val ids: Set<PartId>, val start: Layout, val startWorld: Vec2, val startBounds: Bounds) : Gesture
+    data class Rotate(val ids: Set<PartId>, val single: Part?, val start: Layout, val pivot: Vec2, val startPointerAngle: Double) : Gesture
+    /** 선택한 연결의 꺾임점 [index]를 끄는 중. */
+    data class Waypoint(val conn: ConnId, val index: Int, val start: Layout) : Gesture
+    /** 연결선을 눌렀다. 끌기 시작하면 [segment] 자리에 꺾임점을 새로 만든다. */
+    data class Bend(val conn: ConnId, val segment: Int, val startPointer: Offset, val start: Layout) : Gesture
     data class Marquee(val start: Offset, val base: Set<PartId>) : Gesture
 }
 
@@ -128,6 +135,7 @@ fun BenchCanvas(state: BenchState, onFocusRequest: () -> Unit, modifier: Modifie
                 drawText(label, topLeft = c - Offset(label.size.width / 2f, label.size.height / 2f))
             }
         }
+        drawElectrical(state, textMeasurer, palette.selection, palette.background, palette.text)
         if (state.selection.size > 1) {
             state.selectionBounds()?.let { b ->
                 val tl = state.toScreen(Vec2(b.minX, b.minY))
@@ -241,7 +249,19 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
                     onFocusRequest()
                     state.contextMenuAt = null
                     val panRequested = !event.buttons.isPrimaryPressed || state.spaceHeld
-                    gesture = if (panRequested) {
+                    if (event.buttons.isSecondaryPressed && state.draft != null) {
+                        // 그리던 연결을 우클릭으로 취소한다.
+                        state.draft = null
+                        gesture = Gesture.None
+                        change.consume()
+                        continue
+                    }
+                    gesture = if (!panRequested && state.tool == Tool.Connect) {
+                        val pin = state.pinAt(pos)
+                        if (pin != null) state.clickPinInConnectTool(pin)
+                        else state.addDraftWaypoint(state.toWorld(pos), free = mods.isAltPressed)
+                        Gesture.None
+                    } else if (panRequested) {
                         Gesture.Pan(pos, state.pan, contextClick = event.buttons.isSecondaryPressed && !state.spaceHeld)
                     } else {
                         beginGesture(state, pos, ctrl = mods.isCtrlPressed, shift = mods.isShiftPressed)
@@ -251,12 +271,13 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
 
                 PointerEventType.Move -> {
                     state.cursor = state.toWorld(pos)
-                    continueGesture(state, gesture, pos, free = mods.isAltPressed)
+                    if (gesture == Gesture.None) state.hoverPin = state.pinAt(pos)
+                    gesture = continueGesture(state, gesture, pos, free = mods.isAltPressed)
                 }
 
                 PointerEventType.Release -> {
                     when (val g = gesture) {
-                        is Gesture.Move, is Gesture.Rotate -> state.commit()
+                        is Gesture.Move, is Gesture.Rotate, is Gesture.Waypoint -> state.commit()
                         is Gesture.Marquee -> state.marquee = null
                         is Gesture.Pan -> if (g.contextClick && (pos - g.startPointer).getDistance() <= CLICK_SLOP_PX) {
                             state.pan = g.startPan
@@ -274,7 +295,10 @@ private suspend fun PointerInputScope.handlePointer(state: BenchState, onFocusRe
                     change.consume()
                 }
 
-                PointerEventType.Exit -> if (gesture == Gesture.None) state.cursor = null
+                PointerEventType.Exit -> if (gesture == Gesture.None) {
+                    state.cursor = null
+                    state.hoverPin = null
+                }
             }
         }
     }
@@ -292,12 +316,27 @@ private fun openContextMenu(state: BenchState, pos: Offset) {
 
 private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: Boolean): Gesture {
     val world = state.toWorld(pos)
+    // 선택한 연결의 꺾임점 손잡이
+    state.selectedConnection?.let(state.layout::connection)?.let { c ->
+        c.waypoints.forEachIndexed { i, w ->
+            val sp = state.toScreen(w.vec)
+            if (hypot(pos.x - sp.x, pos.y - sp.y) <= BenchState.WAYPOINT_RADIUS_PX + 3f) return Gesture.Waypoint(c.id, i, state.layout)
+        }
+    }
     state.rotationHandle()?.let { (_, knob) ->
         if (hypot(pos.x - knob.x, pos.y - knob.y) <= BenchState.HANDLE_RADIUS_PX + 4f) {
             val f = state.selectionFrame()!!
-            return Gesture.Rotate(state.selectedParts(), f.center, pointerAngle(f.center, world))
+            return Gesture.Rotate(state.selection, state.singleSelected(), state.layout, f.center, pointerAngle(f.center, world))
         }
     }
+    // 연결선(부품 위에 그려지므로 먼저 본다)
+    state.connectionAt(pos)?.let { id ->
+        state.selectConnection(id)
+        val path = state.layout.pathOf(state.layout.connection(id)!!)!!
+        val seg = path.zipWithNext().withIndex().minBy { (_, ab) -> com.hayoung.coffeebench.core.Analysis.distToSegment(world, ab.first, ab.second) }.index
+        return Gesture.Bend(id, seg, pos, state.layout)
+    }
+    state.selectedConnection = null
     val hit = state.layout.topmostAt(world)
     if (hit == null) {
         val base = if (shift) state.selection else emptySet()
@@ -310,11 +349,10 @@ private fun beginGesture(state: BenchState, pos: Offset, ctrl: Boolean, shift: B
         return Gesture.None
     }
     if (!state.selection.containsAll(unit) || ctrl) state.selection = unit
-    val parts = state.selectedParts()
-    return Gesture.Move(parts, world, state.selectionBounds()!!)
+    return Gesture.Move(state.selection, state.layout, world, state.selectionBounds()!!)
 }
 
-private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, free: Boolean) {
+private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, free: Boolean): Gesture {
     when (gesture) {
         Gesture.None -> Unit
         is Gesture.Pan -> {
@@ -329,8 +367,7 @@ private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, fr
                 val moved = Bounds(b.minX + delta.x.mm, b.minY + delta.y.mm, b.maxX + delta.x.mm, b.maxY + delta.y.mm)
                 delta += snapOffset(moved, state.snapStep)
             }
-            val byId = gesture.parts.associateBy { it.id }
-            state.preview(state.layout.updateParts(byId.keys) { byId.getValue(it.id).translate(delta) })
+            state.preview(gesture.start.translate(gesture.ids, delta))
         }
 
         is Gesture.Rotate -> {
@@ -338,15 +375,31 @@ private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, fr
             var delta = Angle.rad(raw)
             if (!free) {
                 // 부품 하나면 결과 각도가, 여럿이면 회전량이 15° 단위가 되게 한다.
-                val single = gesture.parts.singleOrNull()
+                val single = gesture.single
                 delta = if (single != null) {
                     (single.rotation + delta).snap(BenchState.ROTATE_SNAP) - single.rotation
                 } else {
                     delta.snap(BenchState.ROTATE_SNAP)
                 }
             }
-            val byId = gesture.parts.associateBy { it.id }
-            state.preview(state.layout.updateParts(byId.keys) { byId.getValue(it.id).rotateAround(gesture.pivot, delta) })
+            state.preview(gesture.start.rotate(gesture.ids, gesture.pivot, delta))
+        }
+
+        is Gesture.Waypoint -> {
+            val w = state.toWorld(pos)
+            var p = Point.mm(w.x, w.y)
+            if (!free) p = Point(p.x.snap(state.snapStep), p.y.snap(state.snapStep))
+            state.preview(gesture.start.updateConnection(gesture.conn) { c -> c.copy(waypoints = c.waypoints.mapIndexed { i, o -> if (i == gesture.index) p else o }) })
+        }
+
+        is Gesture.Bend -> {
+            if ((pos - gesture.startPointer).getDistance() <= CLICK_SLOP_PX) return gesture
+            // 끌기 시작: 눌렀던 구간에 꺾임점을 넣고, 이후는 그 꺾임점을 끄는 것으로 바꾼다.
+            val inserted = gesture.start.updateConnection(gesture.conn) { c ->
+                c.copy(waypoints = c.waypoints.toMutableList().apply { add(gesture.segment, Point.ORIGIN) })
+            }
+            val next = Gesture.Waypoint(gesture.conn, gesture.segment, inserted)
+            return continueGesture(state, next, pos, free)
         }
 
         is Gesture.Marquee -> {
@@ -359,6 +412,7 @@ private fun continueGesture(state: BenchState, gesture: Gesture, pos: Offset, fr
             state.selection = gesture.base + touched
         }
     }
+    return gesture
 }
 
 private fun pointerAngle(pivot: Vec2, world: Vec2): Double {

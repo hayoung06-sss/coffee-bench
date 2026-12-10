@@ -5,11 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import kotlin.test.assertNull
+import com.hayoung.coffeebench.core.pinWorld
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -165,7 +167,7 @@ class BenchScreenUiTest {
         }
         waitForIdle()
         assertEquals(1, state.selection.size, "우클릭한 부품이 선택된다")
-        onNodeWithText("연결 시작 (3단계)").assertIsNotEnabled()
+        onNodeWithText("접착 지정 (4단계)").assertIsNotEnabled()
         onNode(hasText("삭제") and hasText("Delete")).performClick()
         waitForIdle()
         assertTrue(state.layout.parts.isEmpty())
@@ -196,5 +198,33 @@ class BenchScreenUiTest {
         setContent(content(BenchState()))
         onAllNodesWithText("실행 취소").assertCountEquals(0)
         onAllNodesWithText("다시 실행").assertCountEquals(0)
+    }
+
+    @Test
+    fun connectToolDrawsWireAndCheckFindsShort() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        waitForIdle()
+        val holder = DefaultLibrary.items.first { it.id == "builtin:holder-aa-2" }
+        runOnIdle {
+            state.place(holder.spec, state.viewCenterWorld)
+            state.switchTool(Tool.Connect)
+        }
+        waitForIdle()
+        val part = state.layout.parts.single()
+        fun screenOf(pin: String) = state.toScreen(state.layout.pinWorld(com.hayoung.coffeebench.core.PinRef(part.id, pin))!!)
+        val plus = screenOf("+")
+        val minus = screenOf("-")
+        onNodeWithTag(BENCH_CANVAS_TAG).performMouseInput {
+            click(plus)
+            // 빈 곳 클릭은 꺾임점
+            click(androidx.compose.ui.geometry.Offset((plus.x + minus.x) / 2, plus.y - 60f))
+            click(minus)
+        }
+        waitForIdle()
+        val c = state.layout.connections.single()
+        assertEquals(1, c.waypoints.size)
+        assertEquals(1, state.analysis.errorCount, "+와 −를 이으면 단락")
+        onNodeWithText("검사 1").assertExists()
     }
 }
