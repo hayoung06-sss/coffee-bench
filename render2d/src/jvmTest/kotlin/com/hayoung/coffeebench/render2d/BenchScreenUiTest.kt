@@ -118,4 +118,30 @@ class BenchScreenUiTest {
         assertEquals(Length.mm(500.1), p.size.w)
         assertTrue(p.name.endsWith("30개"))
     }
+
+    @Test
+    fun ledColorChosenInDialogAndReappliedInInspector() = runComposeUiTest {
+        val state = BenchState()
+        setContent(content(state))
+        onNode(hasSetTextAction() and hasText("검색", substring = true)).performTextReplacement("LED 5mm")
+        waitForIdle()
+        onAllNodesWithText("추가").onFirst().performClick()
+        waitForIdle()
+        onNodeWithText("빨강 ▾").performClick()
+        waitForIdle()
+        onNodeWithText("파랑").performClick()
+        onNodeWithText("놓기").performClick()
+        waitForIdle()
+        val p = state.layout.parts.single()
+        assertEquals("LED 5mm 파랑", p.name)
+        assertEquals("3", p.spec.props[com.hayoung.coffeebench.core.Props.LED_VF])
+        // 인스펙터의 「규격」에서 초록으로 다시 고른다.
+        onNodeWithText("파랑 ▾").performClick()
+        waitForIdle()
+        onNodeWithText("초록").performClick()
+        onNodeWithText("규격 적용").performClick()
+        waitForIdle()
+        assertEquals("LED 5mm 초록", state.layout.parts.single().name)
+        assertEquals(p.topLeft(), state.layout.parts.single().topLeft())
+    }
 }

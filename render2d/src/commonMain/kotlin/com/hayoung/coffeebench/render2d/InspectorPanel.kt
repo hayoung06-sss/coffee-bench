@@ -21,6 +21,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +32,11 @@ import androidx.compose.ui.unit.dp
 import com.hayoung.coffeebench.core.Angle
 import com.hayoung.coffeebench.core.Length
 import com.hayoung.coffeebench.core.Part
+import com.hayoung.coffeebench.core.Library
+import com.hayoung.coffeebench.core.Materials
+import com.hayoung.coffeebench.core.ParamValues
 import com.hayoung.coffeebench.core.PartSpec
+import com.hayoung.coffeebench.core.Props
 import com.hayoung.coffeebench.core.Point
 import com.hayoung.coffeebench.core.Rgb
 import com.hayoung.coffeebench.core.Weight
@@ -46,7 +54,7 @@ internal fun Rgb.toColor() = Color(0xFF000000.toInt() or value)
  * 위치는 부품 자신의 왼쪽 위 꼭짓점 기준(회전을 따라 돈다).
  */
 @Composable
-fun InspectorPanel(state: BenchState, onSaveToLibrary: (PartSpec) -> Unit, modifier: Modifier = Modifier) {
+fun InspectorPanel(state: BenchState, library: Library, onSaveToLibrary: (PartSpec) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -54,7 +62,7 @@ fun InspectorPanel(state: BenchState, onSaveToLibrary: (PartSpec) -> Unit, modif
         Text("인스펙터", style = MaterialTheme.typography.titleSmall)
         val single = state.singleSelected()
         when {
-            single != null -> SinglePart(state, single, onSaveToLibrary)
+            single != null -> SinglePart(state, single, library, onSaveToLibrary)
             state.selection.isNotEmpty() -> MultiSelection(state)
             else -> Text("부품을 선택하세요.", style = MaterialTheme.typography.bodySmall)
         }
@@ -62,11 +70,12 @@ fun InspectorPanel(state: BenchState, onSaveToLibrary: (PartSpec) -> Unit, modif
 }
 
 @Composable
-private fun SinglePart(state: BenchState, p: Part, onSaveToLibrary: (PartSpec) -> Unit) {
+private fun SinglePart(state: BenchState, p: Part, library: Library, onSaveToLibrary: (PartSpec) -> Unit) {
     fun spec(t: (PartSpec) -> PartSpec) = state.updatePart(p.id) { it.copy(spec = t(it.spec)) }
     val tl = p.topLeft()
 
     TextCommitField("이름", p.name, { n -> if (n.isNotBlank()) spec { it.copy(name = n.trim()) } })
+    SpecSection(state, p, library)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LengthField("X (mm)", tl.x, { x -> state.updatePart(p.id) { it.withTopLeft(Point(x, tl.y)) } }, Modifier.weight(1f))
         LengthField("Y (mm)", tl.y, { y -> state.updatePart(p.id) { it.withTopLeft(Point(tl.x, y)) } }, Modifier.weight(1f))
@@ -188,3 +197,34 @@ private fun <T> OptionalField(
     parse = parse,
     onCommit = { onCommit(it.value) },
 )
+
+/**
+ * 규격으로 만든 부품이면 「규격」 칸(다시 고르기)을, 검사용 속성이 있으면 「속성」 칸(읽기 전용)을 보여준다.
+ * 규격을 적용하면 정의가 새로 만들어지고(이름·치수·무게·색 포함) 왼쪽 위 꼭짓점은 그대로다.
+ */
+@Composable
+private fun SpecSection(state: BenchState, p: Part, library: Library) {
+    val template = p.spec.props[Props.TEMPLATE]?.let { id -> library.items.firstOrNull { it.id == id } }
+    val param = template?.parametric
+    if (template != null && param != null) {
+        val current = ParamValues.fromProps(param.params, p.spec.props)
+        var texts by remember(p.id, current) { mutableStateOf(current.raw) }
+        val values = validValues(param.params, texts)
+        HorizontalDivider()
+        Text("규격 (${template.spec.name})", style = MaterialTheme.typography.labelMedium)
+        ParamFields(param.params, texts) { texts = it }
+        TextButton(
+            enabled = values != null && values != current,
+            onClick = { state.updatePart(p.id) { it.withSpec(template.instantiate(values!!)) } },
+        ) { Text("규격 적용") }
+    }
+    val shown = p.spec.props.filterKeys { it != Props.TEMPLATE && !it.startsWith(Props.PARAM_PREFIX) }
+    if (shown.isNotEmpty()) {
+        Text("속성", style = MaterialTheme.typography.labelMedium)
+        shown.toSortedMap().forEach { (k, v) ->
+            val value = if (k == Props.MATERIAL) Materials.byId(v)?.label ?: v else v
+            Text("${Props.label(k)}: $value", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (template != null || shown.isNotEmpty()) HorizontalDivider()
+}

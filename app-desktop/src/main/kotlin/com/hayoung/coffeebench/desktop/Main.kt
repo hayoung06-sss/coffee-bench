@@ -22,6 +22,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.hayoung.coffeebench.core.Layout
 import com.hayoung.coffeebench.render2d.BenchScreen
+import com.hayoung.coffeebench.render2d.BenchScreenSize
 import com.hayoung.coffeebench.render2d.BenchState
 import kotlinx.coroutines.delay
 import java.awt.FileDialog
@@ -120,6 +121,11 @@ fun main() = application {
                 Separator()
                 Item("끝내기", onClick = ::quit)
             }
+        }
+
+        // 이보다 좁으면 도구 모음이 잘리므로 창을 더 줄이지 못하게 한다(창 크기 단위는 dp와 같음).
+        LaunchedEffect(Unit) {
+            window.minimumSize = java.awt.Dimension(BenchScreenSize.MIN_WIDTH_DP, BenchScreenSize.MIN_HEIGHT_DP)
         }
 
         val display = rememberDisplay()

@@ -53,6 +53,8 @@ data class PartSpec(
     val manufacturer: String = "",
     val url: String = "",
     val notes: String = "",
+    /** 검사용 속성(재질, LED 순방향 전압, 저항값 등). 키는 [Props]. */
+    val props: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -113,10 +115,16 @@ data class Part(
         return copy(center = Point.mm(c.x, c.y), rotation = rotation + delta)
     }
 
-    /** 치수를 바꾸되 왼쪽 위 꼭짓점은 그대로 둔다. */
+    /** 정의를 통째로 바꾸되(규격 다시 고르기) 왼쪽 위 꼭짓점은 그대로 둔다. */
+    fun withSpec(newSpec: PartSpec): Part {
+        val tl = topLeft()
+        return copy(spec = newSpec).withTopLeft(tl)
+    }
+
+    /** 치수를 바꾸되 왼쪽 위 꼭짓점은 그대로 둔다. 재질이 있으면 무게도 다시 계산한다. */
     fun withSize(size: Size3): Part {
         val tl = topLeft()
-        return copy(spec = spec.copy(size = size)).withTopLeft(tl)
+        return copy(spec = Materials.recalc(spec.copy(size = size))).withTopLeft(tl)
     }
 }
 

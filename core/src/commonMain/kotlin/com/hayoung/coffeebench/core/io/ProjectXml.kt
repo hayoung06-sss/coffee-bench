@@ -140,7 +140,13 @@ private data class SpecDto(
     val url: String = "",
     @XmlElement(true) @XmlSerialName("tag") val tags: List<String> = emptyList(),
     @XmlElement(true) @XmlSerialName("notes") val notes: String = "",
+    val props: List<PropDto> = emptyList(),
 )
+
+/** 검사용 속성 하나(재질, LED 순방향 전압 등). */
+@Serializable
+@XmlSerialName("prop")
+private data class PropDto(val key: String, val value: String)
 
 @Serializable
 @XmlSerialName("library")
@@ -167,6 +173,7 @@ private fun PartSpec.toDto() = SpecDto(
     color = color?.hex,
     weight = weight?.let { fmt2(it.centiGram) },
     manufacturer = manufacturer, url = url, tags = tags, notes = notes,
+    props = props.entries.sortedBy { it.key }.map { PropDto(it.key, it.value) },
 )
 
 private fun SpecDto.toModel() = PartSpec(
@@ -176,6 +183,7 @@ private fun SpecDto.toModel() = PartSpec(
     color = color?.let { Rgb.parse(it) ?: throw ProjectFormatException("색 값이 올바르지 않습니다: '$it'") },
     weight = weight?.let { Weight(parseCenti(it, "무게")) },
     manufacturer = manufacturer, url = url, notes = notes,
+    props = props.associate { it.key to it.value },
 )
 
 private fun Layout.toDto() = ProjectDto(

@@ -1,32 +1,9 @@
 package com.hayoung.coffeebench.core
 
 /**
- * 놓을 때 값을 물어서 치수를 정하는 부품. 예: LED 개수로 길이가 정해지는 WS2812B 스트립.
- */
-sealed interface Parametric {
-    /** 사용자에게 보여줄 질문. */
-    val prompt: String
-    val defaultValue: Int
-    val range: IntRange
-    fun specFor(base: PartSpec, value: Int): PartSpec
-
-    /** LED [pitch] 간격의 스트립. 길이 = 개수 × 간격. */
-    data class LedStrip(val pitch: Length) : Parametric {
-        override val prompt = "LED 개수"
-        override val defaultValue = 10
-        override val range = 1..1000
-        override fun specFor(base: PartSpec, value: Int) = base.copy(
-            name = "${base.name} ${value}개",
-            size = base.size.copy(w = pitch * value),
-            weight = base.weight?.let { Weight(it.centiGram * value) },
-        )
-    }
-}
-
-/**
  * 라이브러리 항목.
  * @param builtIn 앱에 내장된 기본 부품(읽기 전용). 아니면 개인 라이브러리 항목.
- * @param weight 등 [spec]의 값은 [Parametric]이면 단위(LED 1개) 기준.
+ * @param parametric 놓을 때 규격을 물어 [spec]을 만드는 부품. 그때 [spec]은 기본값 역할만 한다.
  * @param lastUsed 작업대에 마지막으로 놓은 시각(epoch ms). 최근 사용 정렬에 쓴다.
  */
 data class LibraryItem(
@@ -35,7 +12,14 @@ data class LibraryItem(
     val builtIn: Boolean,
     val parametric: Parametric? = null,
     val lastUsed: Long? = null,
-)
+) {
+    /** 규격값으로 실제 부품 정의를 만든다. 템플릿 id와 규격값을 속성에 남겨 인스펙터에서 다시 고칠 수 있게 한다. */
+    fun instantiate(values: ParamValues): PartSpec {
+        val p = parametric ?: return spec
+        val built = p.build(spec, values)
+        return built.copy(props = built.props + (Props.TEMPLATE to id) + values.raw.mapKeys { Props.PARAM_PREFIX + it.key })
+    }
+}
 
 enum class LibrarySort(val label: String) {
     Name("이름"), Area("크기"), Recent("최근 사용"), Weight("무게"),

@@ -68,4 +68,21 @@ class RenderSnapshotTest {
             ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "bench_clip.png"))
         }
     }
+
+    @Test
+    fun toolbarAtMinimumWidth() {
+        val out = dir ?: return
+        for (w in listOf(BenchScreenSize.MIN_WIDTH_DP)) {
+            runDesktopComposeUiTest(width = w, height = BenchScreenSize.MIN_HEIGHT_DP) {
+                setContent {
+                    BenchScreen(
+                        state = BenchState(), library = Library(DefaultLibrary.items), onLibraryChange = {},
+                        calibration = Calibration(4.0), fallbackPxPerMm = 4.0, displayName = "테스트", onCalibrationChange = {},
+                    )
+                }
+                waitForIdle()
+                ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "toolbar_$w.png"))
+            }
+        }
+    }
 }

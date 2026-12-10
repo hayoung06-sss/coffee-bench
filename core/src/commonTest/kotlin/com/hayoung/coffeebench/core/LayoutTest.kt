@@ -157,10 +157,11 @@ class LibraryTest {
 
     @Test
     fun ledStripLengthFromCount() {
-        val base = PartSpec("WS2812B 60/m", Size3.mm(0.0, 10.0, 3.0), weight = Weight.g(0.5))
-        val s = Parametric.LedStrip(Length.mm(16.67)).specFor(base, 30)
+        val item = DefaultLibrary.items.first { it.id == "builtin:ws2812b-strip-60" }
+        val s = item.instantiate(ParamValues(mapOf("count" to "30")))
         assertEquals(Length.mm(500.1), s.size.w)
-        assertEquals(Weight.g(15.0), s.weight)
+        assertEquals(Weight.g(10.5), s.weight)
+        assertEquals("30", s.props["param.count"])
     }
 
     @Test

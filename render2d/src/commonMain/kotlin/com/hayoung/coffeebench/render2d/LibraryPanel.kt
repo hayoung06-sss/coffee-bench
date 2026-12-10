@@ -165,7 +165,7 @@ private fun LibraryRow(item: LibraryItem, onAdd: (LibraryItem) -> Unit, onDelete
         Column(Modifier.weight(1f)) {
             Text(s.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val dims = if (item.parametric != null) {
-                "길이 가변 × ${fmt(s.size.h.mm)} × ${fmt(s.size.d.mm)}"
+                "놓을 때 규격 선택"
             } else {
                 "${fmt(s.size.w.mm)} × ${fmt(s.size.h.mm)} × ${fmt(s.size.d.mm)}"
             }

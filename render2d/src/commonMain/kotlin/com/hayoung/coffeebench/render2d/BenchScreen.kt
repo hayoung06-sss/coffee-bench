@@ -56,6 +56,7 @@ import com.hayoung.coffeebench.core.Calibration
 import com.hayoung.coffeebench.core.Length
 import com.hayoung.coffeebench.core.Library
 import com.hayoung.coffeebench.core.LibraryItem
+import com.hayoung.coffeebench.core.ParamValues
 import com.hayoung.coffeebench.core.PartSpec
 import com.hayoung.coffeebench.core.Size3
 import com.hayoung.coffeebench.core.Vec2
@@ -105,7 +106,16 @@ fun BenchScreen(
     }
 }
 
-/** 놓기를 기다리는 길이 가변 부품. */
+/**
+ * 작업대 화면의 최소 크기(dp). 이보다 좁으면 도구 모음이 잘린다(1100dp에서 여유 없이 들어감).
+ * 데스크톱 창의 최소 크기로 쓴다.
+ */
+object BenchScreenSize {
+    const val MIN_WIDTH_DP = 1200
+    const val MIN_HEIGHT_DP = 760
+}
+
+/** 놓기를 기다리는 규격 부품. */
 private data class PendingPlacement(val item: LibraryItem, val at: Vec2?)
 
 @OptIn(ExperimentalTime::class)
@@ -208,7 +218,7 @@ private fun Workbench(
                 }
                 if (rightOpen) {
                     VerticalDivider()
-                    InspectorPanel(state, onSaveToLibrary = ::saveToLibrary, modifier = Modifier.width(290.dp))
+                    InspectorPanel(state, library, onSaveToLibrary = ::saveToLibrary, modifier = Modifier.width(290.dp))
                 }
             }
             HorizontalDivider()
@@ -218,8 +228,9 @@ private fun Workbench(
         // 끌고 있는 부품을 실제 크기로 미리 보여준다.
         dragItem?.let { item ->
             Canvas(Modifier.fillMaxSize()) {
-                val s = item.spec.size
-                val w = ((if (item.parametric != null) s.w.mm * 10 else s.w.mm) * state.scale).toFloat()
+                // 규격 부품은 기본 규격으로 만든 크기를 보여준다.
+                val s = item.parametric?.let { item.instantiate(ParamValues.defaults(it.params)).size } ?: item.spec.size
+                val w = (s.w.mm * state.scale).toFloat()
                 val h = (s.h.mm * state.scale).toFloat()
                 val c = dragPos - rootOrigin
                 val color = item.spec.color?.toColor() ?: androidx.compose.ui.graphics.Color.Gray
@@ -252,13 +263,13 @@ private fun Workbench(
     }
     pending?.let { p ->
         val param = p.item.parametric!!
-        CountDialog(
+        ParamDialog(
             title = p.item.spec.name,
-            prompt = param.prompt,
-            initial = param.defaultValue,
-            range = param.range,
-            onConfirm = { n ->
-                state.place(param.specFor(p.item.spec, n), p.at)
+            defs = param.params,
+            initial = ParamValues.defaults(param.params),
+            confirmLabel = "놓기",
+            onConfirm = { values ->
+                state.place(p.item.instantiate(values), p.at)
                 onLibraryChange(library.markUsed(p.item.id, nowMs()))
                 pending = null
                 focus.requestFocus()
@@ -389,25 +400,6 @@ private fun AddBoxDialog(onAdd: (PartSpec, Boolean) -> Unit, onDismiss: () -> Un
                 onClick = { onAdd(PartSpec(name.trim(), Size3.mm(sizes[0]!!, sizes[1]!!, sizes[2]!!)), save) },
             ) { Text("추가") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
-    )
-}
-
-@Composable
-private fun CountDialog(title: String, prompt: String, initial: Int, range: IntRange, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(initial.toString()) }
-    val n = text.trim().toIntOrNull()?.takeIf { it in range }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                text, { text = it },
-                label = { Text("$prompt (${range.first}~${range.last})") },
-                singleLine = true, isError = n == null,
-            )
-        },
-        confirmButton = { TextButton(enabled = n != null, onClick = { onConfirm(n!!) }) { Text("놓기") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
     )
 }
