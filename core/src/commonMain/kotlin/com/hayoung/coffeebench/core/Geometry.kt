@@ -33,6 +33,9 @@ val Point.vec: Vec2 get() = Vec2(x.mm, y.mm)
 
 /** 축 정렬 경계 상자(mm). */
 data class Bounds(val minX: Double, val minY: Double, val maxX: Double, val maxY: Double) {
+    fun union(o: Bounds) = Bounds(minOf(minX, o.minX), minOf(minY, o.minY), maxOf(maxX, o.maxX), maxOf(maxY, o.maxY))
+    val center: Vec2 get() = Vec2((minX + maxX) / 2, (minY + maxY) / 2)
+
     fun intersects(o: Bounds) = minX < o.maxX && o.minX < maxX && minY < o.maxY && o.minY < maxY
 
     companion object {

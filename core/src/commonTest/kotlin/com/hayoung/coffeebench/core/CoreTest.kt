@@ -34,7 +34,7 @@ class AngleTest {
 
 class PartGeometryTest {
     private fun box(id: Long, x: Double, y: Double, w: Double, h: Double, deg: Double = 0.0) =
-        Part(PartId(id), "p$id", Size3.mm(w, h, 1.0), Point.mm(x, y), Angle.deg(deg))
+        Part(PartId(id), PartSpec("p$id", Size3.mm(w, h, 1.0)), Point.mm(x, y), Angle.deg(deg))
 
     @Test
     fun touchingEdgesDoNotOverlap() {
@@ -60,8 +60,8 @@ class PartGeometryTest {
 
     @Test
     fun gridSnapAlignsVisibleTopLeftCorner() {
-        val p = box(1, 10.3, 20.7, 10.0, 4.0).snappedToGrid(Length.mm(1))
-        val b = p.bounds()
+        val raw = box(1, 10.3, 20.7, 10.0, 4.0)
+        val b = raw.translate(snapOffset(raw.bounds(), Length.mm(1))).bounds()
         assertEquals(5.0, b.minX, 1e-9)
         assertEquals(19.0, b.minY, 1e-9)
     }
@@ -69,9 +69,9 @@ class PartGeometryTest {
     @Test
     fun overlappingIdsReportsBothParts() {
         var layout = Layout()
-        layout = layout.add("a", Size3.mm(10.0, 10.0, 1.0), Point.mm(0.0, 0.0)).first
-        layout = layout.add("b", Size3.mm(10.0, 10.0, 1.0), Point.mm(5.0, 0.0)).first
-        layout = layout.add("c", Size3.mm(10.0, 10.0, 1.0), Point.mm(50.0, 0.0)).first
+        layout = layout.add(PartSpec("a", Size3.mm(10.0, 10.0, 1.0)), Point.mm(0.0, 0.0)).first
+        layout = layout.add(PartSpec("b", Size3.mm(10.0, 10.0, 1.0)), Point.mm(5.0, 0.0)).first
+        layout = layout.add(PartSpec("c", Size3.mm(10.0, 10.0, 1.0)), Point.mm(50.0, 0.0)).first
         assertEquals(setOf(PartId(1), PartId(2)), layout.overlappingIds())
         assertEquals(PartId(2), layout.topmostAt(Vec2(3.0, 0.0))?.id)
     }
